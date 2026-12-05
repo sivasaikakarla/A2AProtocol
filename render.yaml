@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: fieldnotes-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./docker/Dockerfile
+    healthCheckPath: /health/ready
+    envVars:
+      - key: ASPNETCORE_URLS
+        value: http://+:10000
+      - key: WORKSPACE_PROVISION_KEY
+        generateValue: true
+      - key: WORKSPACE_DATABASE_URL
+        fromDatabase:
+          name: fieldnotes-db
+          property: connectionString
+databases:
+  - name: fieldnotes-db
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+    databaseName: fieldnotes
+    user: fieldnotes
+    ipAllowList: []

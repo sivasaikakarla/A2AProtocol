@@ -13,6 +13,16 @@ using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using StackExchange.Redis;
 
+// The hosted service has its own route table, credentials and database schema.
+var serviceMode = Environment.GetEnvironmentVariable("SERVICE_MODE");
+if (string.Equals(serviceMode, "workspace", StringComparison.OrdinalIgnoreCase))
+{
+    await McpServer.Workspaces.WorkspaceHost.RunAsync(args);
+    return;
+}
+if (serviceMode is not (null or "filings"))
+    throw new InvalidOperationException("SERVICE_MODE must be workspace or filings.");
+
 // Load local .env variables into environment if present in current or parent directories
 var currentDir = new DirectoryInfo(Directory.GetCurrentDirectory());
 string? envFilePath = null;

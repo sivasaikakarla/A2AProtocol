@@ -1,0 +1,39 @@
+name: fieldnotes
+services:
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: workspace
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WORKSPACE_PORT:-8080}:8080"
+    environment:
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      WORKSPACE_PROVISION_KEY: ${WORKSPACE_PROVISION_KEY:?Set a random provisioning key of at least 32 characters}
+      PGHOST: postgres
+      PGDATABASE: fieldnotes
+      PGUSER: fieldnotes
+      PGPASSWORD: ${WORKSPACE_DB_PASSWORD:?Set a database password}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      NVIDIA_CHAT_MODEL: ${NVIDIA_CHAT_MODEL:-nvidia/nemotron-3.5-super-vl-120b-a12b}
+      NVIDIA_EMBEDDING_MODEL: ${NVIDIA_EMBEDDING_MODEL:-nvidia/nemotron-3.5-embed-1b}
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: fieldnotes
+      POSTGRES_USER: fieldnotes
+      POSTGRES_PASSWORD: ${WORKSPACE_DB_PASSWORD:?Set a database password}
+    volumes:
+      - documents:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fieldnotes -d fieldnotes"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+volumes:
+  documents:

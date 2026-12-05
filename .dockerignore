@@ -1,0 +1,13 @@
+**
+!A2AProtocol.slnx
+!global.json
+!Directory.Build.props
+!src/
+!src/**
+!tests/
+!tests/**
+**/bin/
+**/obj/
+**/.env*
+**/*.local.json
+**/appsettings.Development.json
