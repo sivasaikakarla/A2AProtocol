@@ -39,6 +39,7 @@ internal static class WorkspaceHost
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddMcpServer().WithHttpTransport(o => o.SessionMode = HttpServerSessionMode.Stateless)
             .WithTools<WorkspaceTools>();
+        builder.Services.AddSingleton(_ => new ConcurrencyLimiter(new() { PermitLimit = 16, QueueLimit = 0 }));
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = 429;
@@ -47,8 +48,6 @@ internal static class WorkspaceHost
                 {
                     PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
                 }));
-            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(_ =>
-                RateLimitPartition.GetConcurrencyLimiter("server", _ => new() { PermitLimit = 16, QueueLimit = 0 }));
         });
 
         var app = builder.Build();
@@ -68,12 +67,19 @@ internal static class WorkspaceHost
             catch (BadHttpRequestException e) { await Problem(ctx, e.StatusCode, "Invalid request body or parameters."); }
             catch (LlmProviderException) { await Problem(ctx, 502, "The inference provider failed. Retry later."); }
             catch (OperationCanceledException) when (!ctx.RequestAborted.IsCancellationRequested)
-            { await Problem(ctx, 504, "The inference provider timed out."); }
+            { await Problem(ctx, 504, "The operation timed out. Retry shortly."); }
+            catch (Exception e) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested)
+            {
+                app.Logger.LogError("Workspace request {TraceId} failed with {ExceptionType}.", ctx.TraceIdentifier, e.GetType().Name);
+                await Problem(ctx, 500, $"The request failed. Reference {ctx.TraceIdentifier}.");
+            }
         });
         app.Use(async (ctx, next) =>
         {
             var permission = ctx.GetEndpoint()?.Metadata.GetMetadata<Permission>();
             if (permission == null) { await next(); return; }
+            using var lease = ctx.RequestServices.GetRequiredService<ConcurrencyLimiter>().AttemptAcquire();
+            if (!lease.IsAcquired) { await Problem(ctx, 429, "The service is busy. Retry shortly."); return; }
             var header = ctx.Request.Headers.Authorization.ToString();
             if (!AuthenticationHeaderValue.TryParse(header, out var auth) ||
                 !auth.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) ||

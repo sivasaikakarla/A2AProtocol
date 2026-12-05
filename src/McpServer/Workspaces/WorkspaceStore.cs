@@ -24,6 +24,7 @@ internal sealed class WorkspaceStore(NpgsqlDataSource db)
                 document uuid NOT NULL REFERENCES ws_documents ON DELETE CASCADE,
                 page integer NOT NULL, ordinal integer NOT NULL, body text NOT NULL,
                 model text, embedding vector(1024), PRIMARY KEY(document, ordinal));
+            CREATE INDEX IF NOT EXISTS ws_passage_words ON ws_passages USING gin(to_tsvector('english',body));
             """, direct, tx);
         await cmd.ExecuteNonQueryAsync();
         await tx.CommitAsync();
@@ -106,21 +107,19 @@ internal sealed class WorkspaceStore(NpgsqlDataSource db)
         var doc = new IndexDocument(Guid.NewGuid(), name, passages.Count);
         await using var add = new NpgsqlCommand("""
             INSERT INTO ws_documents(id,workspace,name,digest,passages) VALUES($1,$2,$3,$4,$5)
-            ON CONFLICT(workspace,digest) DO NOTHING
+            ON CONFLICT(workspace,digest) DO UPDATE SET digest=excluded.digest
+            RETURNING id,name,passages
             """, conn, tx);
         add.Parameters.AddWithValue(doc.Id);
         add.Parameters.AddWithValue(id);
         add.Parameters.AddWithValue(name);
         add.Parameters.AddWithValue(digest);
         add.Parameters.AddWithValue(passages.Count);
-        if (await add.ExecuteNonQueryAsync(ct) == 0)
+        await using (var rows = await add.ExecuteReaderAsync(ct))
         {
-            await using var existing = new NpgsqlCommand("SELECT id,name,passages FROM ws_documents WHERE workspace=$1 AND digest=$2", conn, tx);
-            existing.Parameters.AddWithValue(id);
-            existing.Parameters.AddWithValue(digest);
-            await using var rows = await existing.ExecuteReaderAsync(ct);
             await rows.ReadAsync(ct);
-            return (ReadDocument(rows), false);
+            var stored = ReadDocument(rows);
+            if (stored.Id != doc.Id) return (stored, false);
         }
         if (count >= 100) throw new WorkspaceError(409, "This workspace already contains 100 documents.");
         using var batch = new NpgsqlBatch(conn, tx);
@@ -145,20 +144,28 @@ internal sealed class WorkspaceStore(NpgsqlDataSource db)
     {
         // Reciprocal rank fusion lets exact identifiers and semantic matches contribute independently.
         await using var cmd = db.CreateCommand("""
-            WITH corpus AS MATERIALIZED (
+            WITH corpus AS NOT MATERIALIZED (
                 SELECT p.*, d.name FROM ws_documents d JOIN ws_passages p ON p.document=d.id WHERE d.workspace=$1
+            ), terms AS (
+                SELECT replace(plainto_tsquery('english',$2)::text,' & ',' | ')::tsquery AS q
             ), lexical AS (
-                SELECT document, ordinal, row_number() OVER (ORDER BY ts_rank_cd(to_tsvector('english',body),q) DESC, document,ordinal) AS pos
-                FROM corpus, (SELECT replace(plainto_tsquery('english',$2)::text,' & ',' | ')::tsquery AS q) terms WHERE to_tsvector('english',body) @@ q ORDER BY pos LIMIT 20
+                SELECT document,ordinal,ts_rank_cd(to_tsvector('english',body),q) AS rank
+                FROM corpus,terms WHERE to_tsvector('english',body) @@ q
+                ORDER BY rank DESC,document,ordinal LIMIT 20
             ), semantic AS (
-                SELECT document, ordinal, row_number() OVER (ORDER BY embedding <=> $3,document,ordinal) AS pos
-                FROM corpus WHERE model=$4 AND embedding IS NOT NULL AND $3 IS NOT NULL ORDER BY pos LIMIT 20
-            ), scores AS (
-                SELECT document,ordinal,sum(1.0/(60+pos)) AS score FROM
-                    (SELECT * FROM lexical UNION ALL SELECT * FROM semantic) ranks GROUP BY document,ordinal
+                SELECT document,ordinal,embedding <=> $3 AS distance
+                FROM corpus WHERE model=$4 AND embedding IS NOT NULL AND $3 IS NOT NULL
+                ORDER BY distance,document,ordinal LIMIT 20
+            ), ranks AS (
+                SELECT document,ordinal,row_number() OVER (ORDER BY rank DESC,document,ordinal) AS pos FROM lexical
+                UNION ALL
+                SELECT document,ordinal,row_number() OVER (ORDER BY distance,document,ordinal) AS pos FROM semantic
+            ), best AS (
+                SELECT document,ordinal,sum(1.0/(60+pos)) AS score FROM ranks
+                GROUP BY document,ordinal ORDER BY score DESC,document,ordinal LIMIT 6
             )
-            SELECT c.document,c.name,c.page,c.ordinal,c.body FROM scores s JOIN corpus c USING(document,ordinal)
-            ORDER BY s.score DESC,c.document,c.ordinal LIMIT 6
+            SELECT c.document,c.name,c.page,c.ordinal,c.body FROM best JOIN corpus c USING(document,ordinal)
+            ORDER BY best.score DESC,c.document,c.ordinal
             """);
         cmd.Parameters.AddWithValue(id);
         cmd.Parameters.AddWithValue(question);

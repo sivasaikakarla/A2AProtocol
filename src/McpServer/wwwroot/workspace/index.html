@@ -40,7 +40,7 @@
     <div class="columns">
       <div class="stack">
         <section class="card"><h2>Documents</h2><ul id="documents"></ul>
-          <form id="upload-form"><label for="file">Upload a document</label><input type="file" id="file" accept=".txt,.md,.pdf" required><p class="hint">UTF-8 text, Markdown or a text-based PDF · up to 4 MiB</p><button class="primary">Index document</button></form>
+          <form id="upload-form"><label for="file">Upload a document</label><input type="file" id="file" accept=".txt,.md,.pdf" required><p class="hint">UTF-8 text, Markdown or a text-based PDF · up to 4 MiB</p><p id="provider-note" class="hint" hidden>Inference is enabled. NVIDIA processes the text of uploads and queries.</p><button class="primary">Index document</button></form>
         </section>
         <section class="card"><h2>Ask your documents</h2><form id="query-form"><label for="query">Question or search terms</label><textarea id="query" rows="2" maxlength="1000" required placeholder="When does the on-call rotation change?"></textarea>
           <div class="actions"><button class="primary" value="search">Search passages</button><button id="research" value="research">Research answer</button></div></form><div id="results" aria-live="polite"></div>

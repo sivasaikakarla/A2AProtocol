@@ -15,9 +15,8 @@ COPY tests/ tests/
 
 RUN dotnet publish src/McpServer/McpServer.csproj -c Release -o /app/publish
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
 WORKDIR /app
-COPY --from=build /app/publish .
 
 USER $APP_UID
 
@@ -25,10 +24,14 @@ EXPOSE 8080
 ENV ASPNETCORE_URLS=http://+:8080
 ENTRYPOINT ["dotnet", "McpServer.dll"]
 
-FROM runtime AS workspace
+FROM base AS runtime
+COPY --from=build /app/publish .
+
+FROM base AS workspace
 USER root
 RUN apt-get update \
     && apt-get install --no-install-recommends -y poppler-utils util-linux \
     && rm -rf /var/lib/apt/lists/*
 USER $APP_UID
 ENV SERVICE_MODE=workspace
+COPY --from=build /app/publish .

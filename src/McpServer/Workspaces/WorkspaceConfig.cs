@@ -9,8 +9,8 @@ internal sealed record WorkspaceConfig(byte[] ProvisionHash, string PublicBaseUr
     public static WorkspaceConfig Load(IConfiguration config)
     {
         var provisionKey = config["WORKSPACE_PROVISION_KEY"];
-        if (string.IsNullOrWhiteSpace(provisionKey) || provisionKey.Length < 32)
-            throw new InvalidOperationException("Set WORKSPACE_PROVISION_KEY to at least 32 random characters.");
+        if (string.IsNullOrWhiteSpace(provisionKey) || provisionKey.Length is < 32 or > 512)
+            throw new InvalidOperationException("Set WORKSPACE_PROVISION_KEY to 32–512 random characters.");
 
         var url = config["PUBLIC_BASE_URL"] ?? config["RENDER_EXTERNAL_URL"];
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.AbsolutePath != "/" ||

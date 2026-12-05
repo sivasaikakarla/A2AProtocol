@@ -91,7 +91,7 @@ async function openWorkspace(id, key) {
     byId("active-id").textContent = id;
     byId("client-json").textContent = JSON.stringify(info.mcp, null, 2);
     byId("reader-access").hidden = byId("upload-form").hidden = !info.canManage;
-    byId("research").hidden = !info.researchEnabled;
+    byId("provider-note").hidden = byId("research").hidden = !info.researchEnabled;
     byId("desk").hidden = byId("disconnect").hidden = false;
     byId("welcome").hidden = true;
     byId("open-form").reset();

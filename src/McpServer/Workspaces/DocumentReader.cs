@@ -9,6 +9,7 @@ internal static partial class DocumentReader
     public const int MaxBytes = 4 * 1024 * 1024;
     private const int MaxText = 120_000;
     private const int PassageSize = 1200;
+    private static readonly SemaphoreSlim ParserSlot = new(1, 1);
 
     public static string ValidateName(string? name)
     {
@@ -24,7 +25,11 @@ internal static partial class DocumentReader
     {
         string text;
         if (Path.GetExtension(name).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
-            text = await ExtractPdfAsync(bytes, ct);
+        {
+            await ParserSlot.WaitAsync(ct);
+            try { text = await ExtractPdfAsync(bytes, ct); }
+            finally { ParserSlot.Release(); }
+        }
         else
         {
             try { text = new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF'); }
@@ -33,7 +38,7 @@ internal static partial class DocumentReader
         if (text.Length > MaxText) throw new WorkspaceError(413, "A document can contain up to 120,000 text characters.");
         if (text.Contains('\0')) throw new WorkspaceError(422, "The document contains binary data.");
 
-        var pages = text.TrimEnd('\f').Split('\f');
+        var pages = (text.EndsWith('\f') ? text[..^1] : text).Split('\f');
         if (pages.Length > 100) throw new WorkspaceError(413, "A document can contain up to 100 pages.");
         var passages = new List<Passage>();
         for (var page = 0; page < pages.Length; page++)
@@ -68,6 +73,8 @@ internal static partial class DocumentReader
             await File.WriteAllBytesAsync(input, bytes, ct);
             // Bound native parser resources even for compressed or malformed input.
             var start = new ProcessStartInfo("prlimit") { UseShellExecute = false, RedirectStandardError = true };
+            start.Environment.Clear();
+            start.Environment["PATH"] = "/usr/bin:/bin";
             foreach (var arg in new[] { "--as=268435456", "--cpu=6", "--fsize=524288", "--", "pdftotext",
                 "-enc", "UTF-8", "-l", "101", input, output })
                 start.ArgumentList.Add(arg);

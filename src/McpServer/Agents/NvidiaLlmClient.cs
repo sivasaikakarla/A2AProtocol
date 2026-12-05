@@ -141,15 +141,18 @@ public sealed class NvidiaLlmClient
         await using var responseStream = await httpResponse.Content.ReadAsStreamAsync(ct);
         var result = await JsonSerializer.DeserializeAsync<EmbeddingResponse>(responseStream, JsonOptions, ct);
 
-        if (result == null || result.Data.Count == 0)
+        if (result?.Data == null || result.Data.Count != texts.Count)
         {
-            throw new LlmProviderException("NVIDIA NIM embeddings returned null or empty payload.");
+            throw new LlmProviderException("NVIDIA NIM returned an unexpected number of embeddings.");
         }
 
-        return result.Data
-            .OrderBy(d => d.Index)
-            .Select(d => d.Embedding)
-            .ToArray();
+        var indexed = result.Data.OrderBy(d => d.Index).ToArray();
+        for (var i = 0; i < indexed.Length; i++)
+        {
+            if (indexed[i].Index != i || indexed[i].Embedding == null)
+                throw new LlmProviderException("NVIDIA NIM returned invalid embedding indices or data.");
+        }
+        return indexed.Select(d => d.Embedding).ToArray();
     }
 
     private async Task<ChatCompletionResponse> ExecuteChatRequestWithFallbackAsync(

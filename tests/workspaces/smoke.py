@@ -116,6 +116,8 @@ def run(base, fixture):
         assert json.loads(result["content"][0]["text"]) == matches
         if fixture:
             assert config["researchEnabled"]
+            # No shared terms: this result can only come from a stored pgvector embedding.
+            assert call(url + "/search", "POST", reader, {"query": "zirconium"}, 200)
             answer = rpc("tools/call", {"name": "research_documents", "arguments": query})["result"]
             brief = json.loads(answer["content"][0]["text"])
             assert brief["status"] == "answered" and len(brief["findings"]) == 1

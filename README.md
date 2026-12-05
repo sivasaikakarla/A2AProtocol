@@ -31,7 +31,7 @@ Open [the local console](http://localhost:8080). Enter the provisioning key you 
 
 The following Bash example uses `curl` and `jq`. It uploads a synthetic runbook and retrieves its source passage. Set `BASE` to your service’s HTTPS origin for a remote deployment.
 
-```sh
+```bash
 BASE=http://localhost:8080
 SPACE=$(curl --fail-with-body -sS -X POST "$BASE/v1/workspaces" \
   -H "Authorization: Bearer $WORKSPACE_PROVISION_KEY")
@@ -80,7 +80,7 @@ Requests are limited to 60 per minute per authenticated workspace per service in
 
 | Setting | Purpose |
 | --- | --- |
-| `WORKSPACE_PROVISION_KEY` | Operator secret of at least 32 characters. Rotate in the host environment and restart |
+| `WORKSPACE_PROVISION_KEY` | Operator secret of 32–512 characters. Rotate in the host environment and restart |
 | `PUBLIC_BASE_URL` | Canonical origin for the snippet and browser requests. Defaults to `RENDER_EXTERNAL_URL` on Render |
 | `WORKSPACE_DB` | Npgsql connection string for an existing PostgreSQL database with pgvector available |
 | `WORKSPACE_DATABASE_URL` | PostgreSQL URL as supplied by Render. Compose supplies `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` instead |
