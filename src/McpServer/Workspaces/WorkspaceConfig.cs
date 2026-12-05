@@ -1,0 +1,48 @@
+using Npgsql;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace McpServer.Workspaces;
+
+internal sealed record WorkspaceConfig(byte[] ProvisionHash, string PublicBaseUrl, string ConnectionString)
+{
+    public static WorkspaceConfig Load(IConfiguration config)
+    {
+        var provisionKey = config["WORKSPACE_PROVISION_KEY"];
+        if (string.IsNullOrWhiteSpace(provisionKey) || provisionKey.Length < 32)
+            throw new InvalidOperationException("Set WORKSPACE_PROVISION_KEY to at least 32 random characters.");
+
+        var url = config["PUBLIC_BASE_URL"] ?? config["RENDER_EXTERNAL_URL"];
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.AbsolutePath != "/" ||
+            uri.Query != "" || uri.Fragment != "" || uri.UserInfo != "" ||
+            !(uri.Scheme == "https" || uri.Scheme == "http" && uri.IsLoopback))
+            throw new InvalidOperationException("Set PUBLIC_BASE_URL to an HTTPS origin or an HTTP loopback origin.");
+
+        var connection = config["WORKSPACE_DB"];
+        if (string.IsNullOrWhiteSpace(connection))
+        {
+            string Required(string name) => config[name] ?? throw new InvalidOperationException($"Set {name} or WORKSPACE_DB.");
+            connection = new NpgsqlConnectionStringBuilder
+            {
+                Host = Required("PGHOST"), Database = Required("PGDATABASE"),
+                Username = Required("PGUSER"), Password = Required("PGPASSWORD"),
+                Port = int.Parse(config["PGPORT"] ?? "5432")
+            }.ConnectionString;
+        }
+        return new(Hash(provisionKey), uri.GetLeftPart(UriPartial.Authority), connection);
+    }
+
+    public static byte[] Hash(string key) => SHA256.HashData(Encoding.UTF8.GetBytes(key));
+    public static string NewKey() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+}
+
+internal enum Access { Provision, Manage, Read }
+internal sealed record Permission(Access Level);
+internal sealed record IndexDocument(Guid Id, string Name, int Passages);
+internal sealed record Passage(int Page, int Number, string Text);
+internal sealed record Source(Guid DocumentId, string File, int Page, int Passage, string Text);
+internal sealed record Question(string Query);
+internal sealed class WorkspaceError(int status, string message) : Exception(message)
+{
+    public int Status { get; } = status;
+}

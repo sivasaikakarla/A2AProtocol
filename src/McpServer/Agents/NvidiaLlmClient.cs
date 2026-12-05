@@ -129,17 +129,16 @@ public sealed class NvidiaLlmClient
             throw new LlmProviderException($"Network failure contacting NVIDIA NIM embeddings: {ex.Message}", ex);
         }
 
+        using var completedResponse = httpResponse;
         if (!httpResponse.IsSuccessStatusCode)
         {
-            var errorBody = await httpResponse.Content.ReadAsStringAsync(ct);
-            _logger.LogError("NVIDIA NIM embeddings returned HTTP {StatusCode}: {ErrorBody}",
-                (int)httpResponse.StatusCode, errorBody);
+            _logger.LogError("NVIDIA NIM embeddings returned HTTP {StatusCode}.", (int)httpResponse.StatusCode);
 
             throw new LlmProviderException(
-                $"NVIDIA NIM embeddings returned HTTP {(int)httpResponse.StatusCode}: {errorBody}");
+                $"NVIDIA NIM embeddings returned HTTP {(int)httpResponse.StatusCode}.");
         }
 
-        var responseStream = await httpResponse.Content.ReadAsStreamAsync(ct);
+        await using var responseStream = await httpResponse.Content.ReadAsStreamAsync(ct);
         var result = await JsonSerializer.DeserializeAsync<EmbeddingResponse>(responseStream, JsonOptions, ct);
 
         if (result == null || result.Data.Count == 0)
@@ -184,20 +183,20 @@ public sealed class NvidiaLlmClient
             var fallbackJson = JsonSerializer.Serialize(requestPayload, JsonOptions);
             using var fallbackContent = new StringContent(fallbackJson, Encoding.UTF8, "application/json");
 
+            httpResponse.Dispose();
             httpResponse = await _httpClient.PostAsync("chat/completions", fallbackContent, ct);
         }
 
+        using var completedResponse = httpResponse;
         if (!httpResponse.IsSuccessStatusCode)
         {
-            var errorBody = await httpResponse.Content.ReadAsStringAsync(ct);
-            _logger.LogError("NVIDIA NIM chat completions failed with HTTP {StatusCode}: {ErrorBody}",
-                (int)httpResponse.StatusCode, errorBody);
+            _logger.LogError("NVIDIA NIM chat completions failed with HTTP {StatusCode}.", (int)httpResponse.StatusCode);
 
             throw new LlmProviderException(
-                $"NVIDIA NIM returned HTTP {(int)httpResponse.StatusCode}: {errorBody}");
+                $"NVIDIA NIM returned HTTP {(int)httpResponse.StatusCode}.");
         }
 
-        var responseStream = await httpResponse.Content.ReadAsStreamAsync(ct);
+        await using var responseStream = await httpResponse.Content.ReadAsStreamAsync(ct);
         var result = await JsonSerializer.DeserializeAsync<ChatCompletionResponse>(responseStream, JsonOptions, ct);
 
         return result ?? throw new LlmProviderException("NVIDIA NIM chat response deserialized to null.");
