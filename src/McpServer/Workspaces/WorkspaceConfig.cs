@@ -19,6 +19,19 @@ internal sealed record WorkspaceConfig(byte[] ProvisionHash, string PublicBaseUr
             throw new InvalidOperationException("Set PUBLIC_BASE_URL to an HTTPS origin or an HTTP loopback origin.");
 
         var connection = config["WORKSPACE_DB"];
+        if (string.IsNullOrWhiteSpace(connection) && config["WORKSPACE_DATABASE_URL"] is { Length: > 0 } databaseUrl)
+        {
+            var db = new Uri(databaseUrl);
+            var credentials = db.UserInfo.Split(':', 2);
+            if (db.Scheme is not ("postgresql" or "postgres") || credentials.Length != 2 || db.Query.Length != 0)
+                throw new InvalidOperationException("WORKSPACE_DATABASE_URL must be a PostgreSQL connection URL. Use WORKSPACE_DB for driver options.");
+            connection = new NpgsqlConnectionStringBuilder
+            {
+                Host = db.Host, Port = db.Port > 0 ? db.Port : 5432,
+                Database = Uri.UnescapeDataString(db.AbsolutePath.TrimStart('/')),
+                Username = Uri.UnescapeDataString(credentials[0]), Password = Uri.UnescapeDataString(credentials[1])
+            }.ConnectionString;
+        }
         if (string.IsNullOrWhiteSpace(connection))
         {
             string Required(string name) => config[name] ?? throw new InvalidOperationException($"Set {name} or WORKSPACE_DB.");

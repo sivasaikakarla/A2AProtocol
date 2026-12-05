@@ -105,9 +105,11 @@ internal static class WorkspaceHost
         }).WithMetadata(new Permission(Access.Provision)).RequireRateLimiting("workspace");
 
         var group = app.MapGroup("/v1/workspaces/{workspaceId:guid}").RequireRateLimiting("workspace");
-        group.MapGet("/connection", (Guid workspaceId, DocumentResearch research) => new
+        group.MapGet("/connection", async (Guid workspaceId, DocumentResearch research, WorkspaceStore store, HttpContext ctx, CancellationToken ct) => new
         {
-            id = workspaceId, researchEnabled = research.HasModel, mcp = ClientConfig(config, workspaceId)
+            id = workspaceId, researchEnabled = research.HasModel, mcp = ClientConfig(config, workspaceId),
+            canManage = await store.AuthorizeAsync(workspaceId,
+                AuthenticationHeaderValue.Parse(ctx.Request.Headers.Authorization.ToString()).Parameter!, Access.Manage, ct)
         }).WithMetadata(new Permission(Access.Read));
         group.MapGet("/documents", (Guid workspaceId, WorkspaceStore store, CancellationToken ct) =>
             store.DocumentsAsync(workspaceId, ct)).WithMetadata(new Permission(Access.Read));

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#1c302f">
+  <title>Fieldnotes · Document workspace</title>
+  <link rel="stylesheet" href="./console.css">
+  <script src="./console.js" defer></script>
+</head>
+<body>
+<header><div class="frame bar"><a class="brand" href="./index.html"><span class="mark" aria-hidden="true">≡</span>Fieldnotes</a><span class="bar-label">Developer console</span><button id="disconnect" class="quiet" hidden>Disconnect</button></div></header>
+<main class="frame">
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+  <section id="welcome">
+    <h1>Document workspace</h1>
+    <p class="intro">Connect your team’s documents to your AI tools. Search a private collection and trace each result to its source.</p>
+    <div class="columns">
+      <section class="card">
+        <div class="switch"><button id="open-tab" aria-pressed="true">Open workspace</button><button id="new-tab" aria-pressed="false">Create workspace</button></div>
+        <form id="open-form">
+          <label for="space-id">Workspace ID</label><input id="space-id" required autocomplete="off" placeholder="Workspace UUID">
+          <label for="access-key">Access key</label><input id="access-key" type="password" required autocomplete="off" placeholder="Owner or reader key">
+          <button class="primary">Open workspace <span aria-hidden="true">→</span></button>
+        </form>
+        <form id="new-form" hidden>
+          <label for="provision-key">Provisioning key</label><input id="provision-key" type="password" required autocomplete="off">
+          <p class="hint">Use the operator key from your deployment to issue a workspace and its access keys.</p>
+          <button class="primary">Create workspace <span aria-hidden="true">→</span></button>
+        </form>
+      </section>
+      <aside class="tools-panel"><h2>Available MCP tools</h2>
+        <dl><dt>list_documents</dt><dd>Inspect the files in your workspace.</dd><dt>search_documents</dt><dd>Retrieve passages with filenames and page numbers.</dd><dt>research_documents</dt><dd>Ask the researcher and evidence reviewer for a cited brief. Requires server-side inference.</dd></dl>
+      </aside>
+    </div>
+  </section>
+  <section id="desk" hidden>
+    <h1>Your workspace</h1><p class="workspace-id">Workspace ID <code id="active-id"></code></p>
+    <section id="new-keys" class="card keys" hidden><h2>Save your access keys</h2><p>Keep the owner key for uploads. Give AI clients the reader key. These values are available in this session.</p><div id="key-fields"></div></section>
+    <div class="columns">
+      <div class="stack">
+        <section class="card"><h2>Documents</h2><ul id="documents"></ul>
+          <form id="upload-form"><label for="file">Upload a document</label><input type="file" id="file" accept=".txt,.md,.pdf" required><p class="hint">UTF-8 text, Markdown or a text-based PDF · up to 4 MiB</p><button class="primary">Index document</button></form>
+        </section>
+        <section class="card"><h2>Ask your documents</h2><form id="query-form"><label for="query">Question or search terms</label><textarea id="query" rows="2" maxlength="1000" required placeholder="When does the on-call rotation change?"></textarea>
+          <div class="actions"><button class="primary" value="search">Search passages</button><button id="research" value="research">Research answer</button></div></form><div id="results" aria-live="polite"></div>
+        </section>
+      </div>
+      <aside class="card connection"><h2>Connect an AI client</h2><p>Save this configuration in <code>.vscode/mcp.json</code>. Start the server in VS Code and enter your reader key when prompted.</p>
+        <div class="code-head"><span>mcp.json</span><button id="copy-config">Copy JSON</button></div><pre id="client-json"></pre>
+        <details id="reader-access"><summary>Reader key access</summary><p>Rotate the key to issue new read access. Connected clients will need the new key on their next request.</p><button id="rotate">Rotate reader key</button></details>
+      </aside>
+    </div>
+  </section>
+</main>
+</body></html>
