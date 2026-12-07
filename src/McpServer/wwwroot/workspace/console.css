@@ -1,0 +1,59 @@
+:root{font-family:Inter,"Segoe UI",sans-serif;color:#193331;background:#f5f6f0;font-size:16px;line-height:1.5}
+*{box-sizing:border-box}
+body{margin:0}
+[hidden]{display:none!important}
+.frame{max-width:1150px;margin:auto;padding:0 clamp(20px,5vw,62px)}
+header{color:#f6faf4;background:#1c302f}
+.bar{display:flex;align-items:center;gap:22px;min-height:70px}
+.brand{display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none;font-size:24px;font-weight:650;letter-spacing:-1px}
+.mark{display:grid;place-items:center;width:32px;height:32px;border-radius:5px;color:#1c302f;background:#c6ed94;font:700 32px/1 monospace;transform:rotate(-6deg)}
+.bar-label{padding-left:22px;border-left:1px solid #65746d;color:#c8d4ce;font-size:14px}
+#disconnect{margin-left:auto}
+main{padding-bottom:64px!important}
+h1{font:normal clamp(38px,6vw,64px)/1.05 Georgia,serif;letter-spacing:-.055em;margin:clamp(35px,7vw,85px) 0 15px}
+.intro{max-width:660px;color:#4d625b;font-size:19px;line-height:1.55;margin:0 0 36px}
+.columns{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);align-items:start;gap:24px}
+.stack{display:grid;gap:20px}
+.card,.tools-panel{background:#fff;border:1px solid #cdd5c9;border-radius:12px;padding:clamp(20px,3vw,32px)}
+h2{font-size:21px;letter-spacing:-.035em;margin:0 0 15px}
+.card p,.tools-panel dd{color:#50625b}
+.switch{display:flex;gap:5px;padding:4px;background:#f1f3ed;border-radius:7px;margin-bottom:24px}
+.switch button{border:0;background:transparent;flex:1;padding:8px}
+.switch button[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px #16322324}
+button,input,textarea{font:inherit}
+button{border:1px solid #bac7b7;border-radius:6px;background:#fff;color:#203b33;padding:9px 14px;font-size:14px;font-weight:600;cursor:pointer}
+button:hover{border-color:#345849;background:#eff4ec}
+button:disabled{cursor:wait;opacity:.65}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #51987a;outline-offset:2px}
+.primary{background:#294e3d;color:white;border-color:#294e3d}
+.primary:hover{background:#183d2c;color:white}
+.primary span{margin-left:8px}
+.quiet{background:transparent;color:#e4efe5;border-color:#789081}
+.quiet:hover{background:#304f41}
+label{display:block;font-size:14px;font-weight:600;margin:16px 0 6px}
+input,textarea{display:block;width:100%;border:1px solid #adbdad;border-radius:6px;padding:11px 12px;background:#fcfdf9;color:#1f332b;resize:vertical}
+form>.primary,.actions{margin-top:18px}
+.actions,.key-row{display:flex;gap:8px;flex-wrap:wrap}
+.key-row input{min-width:100px;flex:1}
+.tools-panel{background:#ebefe4}
+dl,dd{margin:0}
+dt,code,pre{font-family:"IBM Plex Mono",ui-monospace,monospace}
+dt{font-size:14px;color:#28533f;margin:20px 0 3px}
+dd,.card p,.workspace-id{font-size:15px}
+.hint,.workspace-id{color:#56685e}
+.hint{font-size:13px!important;margin:8px 0}
+.keys{margin-bottom:18px;border-left:4px solid #537b44}
+.workspace-id{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 26px}
+#notice{margin-top:20px;padding:12px 16px;background:#e3eed8;border:1px solid #9eb38b;border-radius:6px}
+#notice.error{background:#fff0e8;color:#783819;border-color:#ddb69f}
+#documents{list-style:none;margin:0;padding:0}
+#documents li{padding:10px 0;border-bottom:1px solid #e0e6dc;overflow-wrap:anywhere}
+#documents li button{margin-left:8px;padding:3px 8px}
+#results article{border-top:1px solid #d8ded3;padding-top:13px;margin-top:16px;overflow-wrap:anywhere}
+#results small{color:#4b6658}
+blockquote{border-left:2px solid #a8bb9a;padding-left:12px;margin:8px 0}
+.code-head{display:flex;justify-content:space-between;align-items:center;background:#293b34;color:#d7e6d4;border-radius:7px 7px 0 0;padding:8px 12px;font:13px monospace}
+.code-head button{padding:4px 9px}
+pre{margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#1b2d27;color:#d4e8c9;padding:16px;border-radius:0 0 7px 7px;font-size:12px;line-height:1.65}
+details{margin-top:20px}summary{cursor:pointer;font-weight:600}
+@media(max-width:750px){.columns{grid-template-columns:1fr}.bar{gap:12px}.bar-label{padding-left:12px}.frame{padding-inline:18px}.bar-label{font-size:12px}.intro{font-size:17px}}

@@ -72,3 +72,25 @@ jobs:
 
       - name: Validate Multi-Stage Docker Build
         run: docker build -f docker/Dockerfile -t mcpserver:ci .
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Exercise team handoffs and document workspaces
+        env:
+          WORKSPACE_PROVISION_KEY: isolated-ci-provisioning-key-32-characters
+          PUBLIC_BASE_URL: http://localhost:5189
+          WORKSPACE_DB: Host=localhost;Port=5432;Database=mcptools;Username=mcp;Password=McpS3cur3Pass!
+        run: |
+          python3 tests/workspaces/provider.py &
+          fixture_pid=$!
+          trap 'docker rm -f fieldnotes-ci >/dev/null 2>&1 || true; kill "$fixture_pid" || true' EXIT
+          docker run -d --name fieldnotes-ci --network host \
+            -e ASPNETCORE_URLS=http://+:5189 -e PUBLIC_BASE_URL -e WORKSPACE_PROVISION_KEY -e WORKSPACE_DB \
+            -e NVIDIA_API_KEY=local-fixture -e Nvidia__BaseUrl=http://localhost:5191/v1 mcpserver:ci
+          curl --fail --retry 20 --retry-delay 1 --retry-all-errors "$PUBLIC_BASE_URL/health/ready"
+          python3 tests/workspaces/smoke.py "$PUBLIC_BASE_URL" --fixture
+          python3 tests/handoffs/smoke.py "$PUBLIC_BASE_URL" --inference fixture
+          npm ci --prefix tests/handoffs --ignore-scripts
+          node tests/handoffs/browser.mjs "$PUBLIC_BASE_URL"

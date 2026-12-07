@@ -28,3 +28,6 @@ pgdata/
 appsettings.Development.json
 appsettings.*.local.json
 
+
+# Browser acceptance test dependencies
+node_modules/

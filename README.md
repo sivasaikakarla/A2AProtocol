@@ -1,257 +1,61 @@
-# Agentic AI & MCP Tool Orchestrator
+# Turnbook
 
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![FastEndpoints](https://img.shields.io/badge/FastEndpoints-9.0-00ADD8)](https://fast-endpoints.com/)
-[![MCP](https://img.shields.io/badge/Model_Context_Protocol-Streamable_HTTP-0A84FF)](https://modelcontextprotocol.io/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16_+_pgvector-336791?logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector)
-[![Redis](https://img.shields.io/badge/Redis-7.0-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![NVIDIA NIM](https://img.shields.io/badge/NVIDIA_NIM-Nemotron-76B900?logo=nvidia&logoColor=white)](https://build.nvidia.com/)
-[![Tests](https://img.shields.io/badge/Tests-111_Passing-brightgreen)](https://github.com/sivasaikakarla/A2AProtocol)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+A shift handoff board for customer support and operations teams. When the morning lead goes offline, the evening lead can see which customer cases are blocked, what to do next and who has agreed to take over. Both shifts can reopen the receipt and see exactly what was handed over.
 
-An enterprise-grade **Agentic AI & Model Context Protocol (MCP) Tool Orchestrator** developed with **C# and .NET 10**. Engineered for high-throughput autonomous financial analysis, regulatory compliance verification (SOX-404, SEC Risk Disclosures, Basel-III), and semantic vector retrieval (RAG) over live SEC 10-K regulatory filings.
+![Turnbook example board with a refund queue, a blocked carrier case, their owners and the current shift lead](docs/turnbook-board.webp)
 
----
+## Try a handoff
 
-## Key Features
+Open the app in a browser. The example board works immediately. Choose **Send handoff**, add a shift note, then **Try incoming shift** to walk through pickup. Open **Handoff log** to see the receipt. Example changes last for the current tab.
 
-- **Autonomous ReAct Agent Loop (`AgentOrchestrator`)**: Coordinates multi-turn reasoning and tool selection using NVIDIA NIM models, dynamically executing tools, feeding observations back into context, with a 10-turn threshold and cycle prevention.
-- **Model Context Protocol (MCP) Compliance**: Standardized Streamable HTTP transport exposed at `/mcp` using `FastEndpoints.Mcp`, allowing native connection from Claude Desktop, Cursor IDE, and custom MCP clients.
-- **4 Enterprise MCP Tools**:
-  1. `search_financial_filings`: Semantic RAG similarity search via PostgreSQL `pgvector` with grounded LLM citations.
-  2. `check_compliance`: Automated auditing engine checking SEC filings against SOX-404, SEC Risk Disclosures, and Basel-III.
-  3. `generate_audit_report`: Multi-section executive, risk, and operational audit reports synthesized from filings.
-  4. `lookup_company`: Corporate metadata, SEC CIK registry, industry classifications, and indexed filing statistics.
-- **AES-256-GCM Encrypted Token Cache**: High-security Redis token storage with authenticated encryption (`AesGcm`) and 128-bit authentication tags.
-- **RFC 7807 Problem Details Global Error Handling**: Standardized error responses with unique `traceId` correlation and ISO 8601 timestamps.
-- **SEC 10-K Ingestion Pipeline**: Ingestion script extracting filings from the SEC EDGAR API and generating 1024-dimensional embeddings via NVIDIA NIM.
+For your team:
 
----
+1. Choose **Create team board**, create a username and password, and save the recovery code. Name your board after your team or desk.
+2. Choose **Invite teammate**. Send the single-use link to your colleague. They sign in or create their own account to join. Each invitation is valid for 48 hours. Generating a new link replaces the previous unused one.
+3. Add items with the next action, owner, priority and status. Anyone on the team can update the queue while a shift is active.
+4. The current lead chooses **Send handoff**, writes a note and selects the incoming teammate. The queue is frozen while the handoff awaits pickup. The sender or board creator can recall it to make a correction.
+5. The incoming teammate chooses **Pick up shift**. Open and blocked items carry forward with their owners. Completed items stay in the timestamped receipt. The log shows the latest 30 receipts.
 
-## Architecture Overview
+The board refreshes every 15 seconds while it is visible. Conflicting edits prompt a refresh. The creator can remove a teammate or delete a board from **Team settings**. Removing a teammate revokes board access and unassigns their current work. Historical receipts preserve the original handoff.
 
-```mermaid
-graph TD
-    Client["Client / External MCP Client<br/>(Claude Desktop / Cursor / REST)"] -->|JWT Bearer / Streamable HTTP| App["FastEndpoints ASP.NET Core Host<br/>(:8080 or :5000)"]
-    
-    subgraph Security Layer
-        App --> Mid["JwtMiddleware<br/>(Excluded Paths: /health, /mcp, /auth/token)"]
-        Mid --> Cache["EncryptedTokenCache<br/>(AES-256-GCM)"]
-        Cache --> Redis[("Redis 7 Cache<br/>(:6380)")]
-    end
-    
-    subgraph Agentic Orchestration
-        App --> Agent["AgentOrchestrator<br/>(ReAct Loop - Max 10 Turns)"]
-        Agent --> Reg["ToolRegistry<br/>(Schemas & In-Process Dispatch)"]
-        Agent --> NIM["NvidiaLlmClient<br/>(Nemotron Chat / Reasoning)"]
-    end
-    
-    subgraph Enterprise Tools
-        Reg --> Search["search_financial_filings"]
-        Reg --> Comp["check_compliance"]
-        Reg --> Rep["generate_audit_report"]
-        Reg --> Look["lookup_company"]
-    end
-    
-    subgraph Database Layer
-        Search --> DB[("PostgreSQL 16 + pgvector<br/>(:5432)")]
-        Comp --> DB
-        Rep --> DB
-        Look --> DB
-        App --> Audit["AuditLogService"] --> DB
-    end
+## Run locally
+
+With Docker Compose and OpenSSL installed, run this command from the repository:
+
+```sh
+./scripts/start-turnbook.sh
 ```
 
-For comprehensive architecture details, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Open [Turnbook on localhost](http://localhost:8080). The script generates local secrets in the ignored `.env.turnbook` file on first launch. Keep that file and the PostgreSQL volume across restarts. Your teammates access a shared HTTPS deployment using the instructions below. Loopback invite links are for testing with two browsers on one computer.
 
----
+## Deploy a shared board
 
-## Quick Start Guide
+[Deploy Turnbook to Render](https://render.com/deploy?repo=https://github.com/sivasaikakarla/A2AProtocol)
 
-### Prerequisites
+Review the paid web service and private PostgreSQL instance listed in the Blueprint, then confirm in your Render account. After the health check passes, open the web service URL and create your first team board. The same HTTPS origin serves the UI and API. For a custom domain, set `PUBLIC_BASE_URL` to its HTTPS origin. Subsequent releases can be deployed manually from Render.
 
-- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- [Docker & Docker Compose](https://www.docker.com/)
-- [NVIDIA NIM API Key](https://build.nvidia.com/) (Free tier available)
-- Python 3.10+ (for data ingestion)
+For another host, run the root Compose stack behind an HTTPS reverse proxy and set `PUBLIC_BASE_URL` to the public origin. The default API binding is `127.0.0.1:8080`. For an external database, the app accepts an Npgsql connection string in `WORKSPACE_DB` and requires the pgvector extension used by the optional document service. The health endpoint is `GET /health/ready`. Back up PostgreSQL to retain accounts, team membership, the queue and handoff receipts.
 
-### 1. Clone & Configure Environment
+## Optional AI drafting
 
-```bash
-git clone https://github.com/sivasaikakarla/A2AProtocol.git
-cd A2AProtocol
-cp .env.example .env
+Set `NVIDIA_API_KEY` in the web service environment and redeploy to enable **Review shift notes** on team boards. With Compose, export the key before running the start script. The ordinary shift workflow works without a model key.
+
+An intake agent extracts proposed work items from the notes you submit. A second agent checks the candidates against those notes and rejects unsupported or completed work. The UI shows the supporting quotation for each suggestion. Pick and edit the items before adding them to the queue. Drafting sends the submitted notes to NVIDIA. The server limits attempts to five per board and forty across the deployment per UTC day.
+
+## Accounts and storage
+
+Turnbook uses usernames, hashed passwords and 30-day HTTP-only sessions. Account recovery uses the code shown at signup. Resetting a password rotates the recovery code and signs out previous sessions. Each board has private membership. A browser session can belong to several boards.
+
+## Development
+
+The hosted app uses ASP.NET Core 10, PostgreSQL and a browser UI served by the same process. CI builds the release image, runs the .NET suites, and exercises handoff workflows through HTTP and two separate Chrome sessions. To run the handoff tests against a **disposable** local deployment:
+
+```sh
+python3 tests/handoffs/smoke.py http://localhost:8080
+npm ci --prefix tests/handoffs --ignore-scripts
+node tests/handoffs/browser.mjs http://localhost:8080
 ```
 
-Add your NVIDIA API Key in `.env`:
-```ini
-NVIDIA_API_KEY=nvapi-your-key-here
-```
+The browser test requires Chrome. Both tests create accounts and boards. The inference test in CI uses a deterministic provider fixture.
 
-### 2. Launch Infrastructure with Docker Compose
-
-```bash
-docker compose -f docker/docker-compose.yml up -d
-```
-
-Verifies:
-- PostgreSQL 16 with pgvector running on `localhost:5432`
-- Redis 7 running on `localhost:6380`
-
-### 3. Ingest SEC 10-K Filings & Generate Vector Embeddings
-
-```bash
-python3 -m venv data/scripts/venv
-source data/scripts/venv/bin/activate
-pip install -r data/scripts/requirements.txt
-python3 data/scripts/ingest_documents.py
-```
-
-This downloads real 10-K filings from SEC EDGAR for Apple (`AAPL`), Microsoft (`MSFT`), Tesla (`TSLA`), Alphabet (`GOOGL`), and JPMorgan Chase (`JPM`), generates 1024-dimensional embeddings via NVIDIA NIM, and populates the database with 700 chunks.
-
-### 4. Run the Server
-
-```bash
-dotnet run --project src/McpServer/McpServer.csproj
-```
-
-The server starts on `http://localhost:5000` (or `http://localhost:8080` in Docker).
-
----
-
-## API Verification & Examples
-
-### 1. Health Check
-```bash
-curl -X GET http://localhost:5000/health
-# Returns: 200 OK (Healthy)
-```
-
-### 2. Generate JWT Authentication Token
-```bash
-curl -X POST http://localhost:5000/auth/token \
-  -H "Content-Type: application/json" \
-  -d '{
-    "clientId": "admin-workstation",
-    "roles": ["tool-executor", "admin"]
-  }'
-```
-
-Export the token:
-```bash
-export TOKEN="<jwt-token-from-response>"
-```
-
-### 3. Company Lookup Tool
-```bash
-curl -X POST http://localhost:5000/api/tools/lookup-company \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"ticker": "AAPL"}'
-```
-
-### 4. Semantic Vector RAG Search
-```bash
-curl -X POST http://localhost:5000/api/tools/search-filings \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "What are Apple supply chain and China manufacturing risks?",
-    "ticker": "AAPL",
-    "fiscalYear": 2024,
-    "topK": 5
-  }'
-```
-
-### 5. Regulatory Compliance Audit
-```bash
-curl -X POST http://localhost:5000/api/tools/check-compliance \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "ticker": "MSFT",
-    "fiscalYear": 2024,
-    "framework": "SOX-404"
-  }'
-```
-
-### 6. Multi-Section Audit Report
-```bash
-curl -X POST http://localhost:5000/api/tools/generate-report \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "ticker": "TSLA",
-    "fiscalYear": 2024,
-    "reportType": "executive-summary"
-  }'
-```
-
-### 7. Autonomous Multi-Turn Agent Loop
-```bash
-curl -X POST http://localhost:5000/api/agent/run \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "request": "Lookup Apple corporate metadata, check their SOX-404 compliance status, and summarize their major risks.",
-    "maxIterations": 5
-  }'
-```
-
----
-
-## MCP Client Configuration (Claude Desktop / Cursor)
-
-The server exposes standard Model Context Protocol (MCP) endpoints at `/mcp`.
-
-### Claude Desktop (`claude_desktop_config.json`)
-```json
-{
-  "mcpServers": {
-    "a2a-enterprise-tools": {
-      "url": "http://localhost:5000/mcp",
-      "headers": {
-        "Authorization": "Bearer <YOUR_JWT_TOKEN>"
-      }
-    }
-  }
-}
-```
-
-For complete integration instructions, see [docs/MCP_CLIENT_SETUP.md](docs/MCP_CLIENT_SETUP.md).
-
----
-
-## Testing & Quality Assurance
-
-The test suite includes **111 automated tests** covering unit and integration testing:
-
-```bash
-dotnet test
-```
-
-```
-Passed! - Failed: 0, Passed:  78, Skipped: 0, Total:  78 (McpServer.UnitTests)
-Passed! - Failed: 0, Passed:  33, Skipped: 0, Total:  33 (McpServer.IntegrationTests)
------------------------------------------------------------------------------------
-Total:   111 Tests Passing (100% Pass Rate)
-```
-
-- **Unit Tests (`78 tests`)**: Cryptographic guarantees (AES-GCM nonce uniqueness, tampering), Redis cache policies, JWT claim verification, global exception formatting (RFC 7807), tool schema validators, LLM fallback mechanics, and agent loop iterations.
-- **Integration Tests (`33 tests`)**: Database migrations, pgvector cosine distance similarity, live Redis encrypted caching, REST tool endpoints, multi-turn live agent reasoning with NVIDIA NIM, and MCP protocol discovery.
-
----
-
-## Continuous Integration (CI/CD)
-
-GitHub Actions workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) executes on every push and pull request to `main`:
-1. Launches live PostgreSQL + pgvector and Redis service containers.
-2. Restores and builds .NET 10 solution in Release mode.
-3. Runs unit and integration test suites.
-4. Validates multi-stage Docker container build.
-
----
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+The repository also includes the optional developer document API and the original financial filings demo. [Document API and MCP guide](docs/DOCUMENT_WORKSPACES.md) · [Filings demo](docs/FILINGS_DEMO.md) · [MIT license](LICENSE)

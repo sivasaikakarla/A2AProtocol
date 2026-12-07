@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: turnbook-web
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./docker/Dockerfile
+    autoDeployTrigger: 'off'
+    healthCheckPath: /health/ready
+    envVars:
+      - key: ASPNETCORE_URLS
+        value: http://+:10000
+      - key: WORKSPACE_PROVISION_KEY
+        generateValue: true
+      - key: WORKSPACE_DATABASE_URL
+        fromDatabase:
+          name: turnbook-db
+          property: connectionString
+databases:
+  - name: turnbook-db
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+    databaseName: turnbook
+    user: turnbook
+    ipAllowList: []
