@@ -64,7 +64,7 @@ def run(base, fixture):
     call(base + "/health/ready")
     call(base + "/auth/token", "POST", status=404)
     call(base + "/mcp", "POST", status=404)
-    assert b"Fieldnotes" in call(base + "/")
+    assert b"Fieldnotes" in call(base + "/workspace/index.html")
     with ExitStack() as cleanup:
         def create():
             space = call(root, "POST", provision, status=201)

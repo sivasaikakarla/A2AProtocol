@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#22273a"><title>Turnbook · Shift handoffs</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/turnbook/style.css">
+<script type="module" src="/turnbook/app.js"></script>
+</head><body>
+<div class="shell">
+<aside class="rail"><a class="brand" href="/"><span class="mark" aria-hidden="true"><i></i><i></i></span>Turnbook</a>
+<div class="rail-group"><label for="board-picker">Workspace</label><select id="board-picker" aria-label="Choose a board"></select></div>
+<nav aria-label="Board navigation"><button data-act="board"><span aria-hidden="true">▤</span> Shift board</button><button data-act="log"><span aria-hidden="true">◷</span> Handoff log</button></nav>
+<div class="rail-foot"><button data-act="create">＋ Create team board</button><button id="account-action" data-act="auth">Sign in</button></div></aside>
+<div class="surface"><header><div><span class="team-mark" aria-hidden="true">T</span><strong id="team"></strong></div><span id="mode" class="mode"></span></header>
+<main><div id="feedback" role="status" aria-live="polite" hidden></div><div id="content" aria-busy="true"></div></main>
+</div></div>
+<dialog id="dialog" aria-labelledby="dialog-title"><div class="dialog-top"><h2 id="dialog-title"></h2><button class="icon" data-act="close" aria-label="Close dialog">×</button></div>
+<div id="dialog-body"></div><p id="dialog-error" role="alert" hidden></p></dialog>
+<noscript>Enable JavaScript to open your shift board.</noscript>
+</body></html>

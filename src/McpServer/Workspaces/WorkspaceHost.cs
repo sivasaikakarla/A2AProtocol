@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Threading.RateLimiting;
 using McpServer.Agents;
+using McpServer.Handoffs;
 using McpServer.ErrorHandling;
 using Microsoft.AspNetCore.RateLimiting;
 using ModelContextProtocol.AspNetCore;
@@ -50,6 +51,7 @@ internal static class WorkspaceHost
                 }));
         });
 
+        builder.Services.AddTurnbook();
         var app = builder.Build();
         app.UseRouting();
         app.Use(async (ctx, next) =>
@@ -93,7 +95,8 @@ internal static class WorkspaceHost
             await next();
         });
         app.UseRateLimiter();
-        app.MapGet("/", () => Results.Redirect("/workspace/index.html"));
+        await app.MapTurnbook();
+        app.MapGet("/", (IWebHostEnvironment env) => Results.File(Path.Combine(env.WebRootPath, "turnbook", "index.html"), "text/html"));
         app.UseStaticFiles();
         app.MapGet("/health/ready", async (NpgsqlDataSource db, CancellationToken ct) =>
         {
