@@ -28,8 +28,9 @@ try {
     if (process.env.BOARD_SCREENSHOT) await a.screenshot({path:process.env.BOARD_SCREENSHOT});
     await a.locator("main").getByRole("button", { name:"Create team board" }).click();
     await createAccount(a, outgoing);
-    await a.getByLabel("Team or desk name").fill("Customer operations");
-    await a.getByRole("button", { name:"Create board",exact:true }).click();
+    await a.getByLabel("New team name").fill("Customer operations");
+    await a.getByLabel("Board name",{exact:true}).fill("Delivery desk");
+    await a.locator("dialog").getByRole("button", { name:"Create board",exact:true }).click();
 
     await a.getByRole("button", { name:"Invite teammate" }).click();
     await a.getByRole("button", { name:"Create invite link" }).click();
@@ -52,8 +53,20 @@ try {
     await a.locator("dialog").getByRole("button",{name:"Send handoff",exact:true}).click();
     await a.getByRole("heading", {name:"Awaiting pickup from @"+incoming}).waitFor();
 
-    await b.reload();
-    await b.getByRole("button",{name:"Pick up shift",exact:true}).click();
+    await a.getByRole("button",{name:"Overview",exact:true}).click();
+    await a.locator("main").getByRole("button",{name:"Create board",exact:true}).click();
+    await a.getByLabel("Board name",{exact:true}).fill("Private returns desk");
+    await a.locator("dialog").getByRole("button",{name:"Create board",exact:true}).click();
+    await a.getByRole("heading",{name:"Work queue"}).waitFor();
+    await a.goto(base);
+    await a.getByRole("heading",{name:"Your overview"}).waitFor();
+    assert.deepEqual(await a.locator(".metrics strong").allTextContents(),["1","2","0"]);
+
+    await b.goto(base);
+    await b.getByRole("heading",{name:"Your overview"}).waitFor();
+    assert.deepEqual(await b.locator(".metrics strong").allTextContents(),["1","1","1"]);
+    assert.equal(await b.getByText("Private returns desk",{exact:true}).count(),0);
+    await b.getByRole("button",{name:"Review & pick up",exact:true}).click();
     await b.getByRole("button",{name:"Acknowledge & take lead"}).click();
     await b.getByRole("heading",{name:"@"+incoming+" is on shift"}).waitFor();
     assert(await b.getByRole("button",{name:/Confirm carrier response/}).isVisible());
@@ -62,6 +75,25 @@ try {
     await b.getByRole("heading",{name:"Handoff receipt"}).waitFor();
     assert(await b.getByText("The carrier case is still open.",{exact:true}).isVisible());
     assert(await b.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    await b.getByRole("button",{name:"Close dialog"}).click();
+    await b.getByRole("button",{name:"Overview",exact:true}).click();
+    await b.getByRole("heading",{name:"Your overview"}).waitFor();
+    assert.deepEqual(await b.locator(".metrics strong").allTextContents(),["1","1","0"]);
+    if (process.env.TURNBOOK_ADMIN_PASSWORD) {
+        const operator = await browser.newContext();
+        const admin = await operator.newPage();
+        await admin.goto(new URL("/admin/index.html",base).href);
+        await admin.getByLabel("Admin username").fill("admin");
+        await admin.getByLabel("Admin password").fill(process.env.TURNBOOK_ADMIN_PASSWORD);
+        await admin.getByRole("button",{name:"Sign in to admin"}).click();
+        await admin.getByRole("heading",{name:"Boards by team"}).waitFor();
+        await admin.getByRole("button",{name:"Inspect board"}).first().click();
+        await admin.getByRole("heading",{name:"Current queue"}).waitFor();
+        await admin.getByRole("button",{name:"Close dialog"}).click();
+        await admin.getByRole("button",{name:"Sign out of admin"}).click();
+        await admin.getByLabel("Admin password").waitFor();
+        await operator.close();
+    }
     assert.deepEqual(errors,[]);
     console.log("Passed two-browser signup, invitation, assignment, handoff, mobile pickup and receipt.");
 } finally { await browser.close(); }

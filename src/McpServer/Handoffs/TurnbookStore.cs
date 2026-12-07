@@ -31,6 +31,15 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
             CREATE TABLE IF NOT EXISTS tb_boards (
                 id uuid PRIMARY KEY, owner text NOT NULL REFERENCES tb_users, revision integer NOT NULL DEFAULT 1,
                 state jsonb NOT NULL, invite_hash bytea UNIQUE, invite_expires timestamptz);
+            CREATE TABLE IF NOT EXISTS tb_teams (
+                id uuid PRIMARY KEY, name text NOT NULL, owner text NOT NULL REFERENCES tb_users);
+            ALTER TABLE tb_boards ADD COLUMN IF NOT EXISTS team_id uuid REFERENCES tb_teams;
+            INSERT INTO tb_teams(id,name,owner)
+                SELECT id,state->>'name',owner FROM tb_boards WHERE team_id IS NULL ON CONFLICT DO NOTHING;
+            UPDATE tb_boards SET team_id=id WHERE team_id IS NULL;
+            ALTER TABLE tb_boards ALTER COLUMN team_id SET NOT NULL;
+            CREATE INDEX IF NOT EXISTS tb_team_boards ON tb_boards(team_id);
+            CREATE TABLE IF NOT EXISTS tb_admin_sessions (digest bytea PRIMARY KEY, expires timestamptz NOT NULL);
             CREATE TABLE IF NOT EXISTS tb_members (
                 board uuid REFERENCES tb_boards ON DELETE CASCADE, handle text REFERENCES tb_users,
                 PRIMARY KEY(board,handle));
@@ -46,7 +55,7 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
         await tx.CommitAsync();
     }
 
-    public async Task<Guid> Create(string user, string name, CancellationToken ct)
+    public async Task<Guid> Create(string user, string name, Guid? teamId, string? teamName, CancellationToken ct)
     {
         var board = new Board { Name = Board.Field(name, 64, "Board name"), Lead = user };
         await using var c = await db.OpenConnectionAsync(ct);
@@ -55,8 +64,20 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
         await guard.ExecuteScalarAsync(ct);
         await using var count = Sql(c, "SELECT count(*) FROM tb_boards WHERE owner=$1", user);
         if ((long)(await count.ExecuteScalarAsync(ct))! >= 20) throw new WorkspaceError(409, "You already own 20 boards.");
+        if (teamId is null)
+        {
+            teamId = Guid.NewGuid();
+            await using var team = Sql(c, "INSERT INTO tb_teams VALUES($1,$2,$3)", teamId.Value,
+                Board.Field(teamName ?? board.Name, 64, "Team name"), user);
+            await team.ExecuteNonQueryAsync(ct);
+        }
+        else
+        {
+            await using var team = Sql(c, "SELECT id FROM tb_teams WHERE id=$1 AND owner=$2", teamId.Value, user);
+            if (await team.ExecuteScalarAsync(ct) is null) throw new WorkspaceError(404, "Team not found.");
+        }
         var id = Guid.NewGuid();
-        await using var create = Sql(c, "INSERT INTO tb_boards(id,owner,state) VALUES($1,$2,$3::jsonb)", id, user, JsonSerializer.Serialize(board, Json));
+        await using var create = Sql(c, "INSERT INTO tb_boards(id,owner,state,team_id) VALUES($1,$2,$3::jsonb,$4)", id, user, JsonSerializer.Serialize(board, Json), teamId.Value);
         await create.ExecuteNonQueryAsync(ct);
         await using var member = Sql(c, "INSERT INTO tb_members VALUES($1,$2)", id, user);
         await member.ExecuteNonQueryAsync(ct);
@@ -68,13 +89,24 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
     {
         await using var c = await db.OpenConnectionAsync(ct);
         await using var cmd = Sql(c, """
-            SELECT b.id,b.state->>'name' FROM tb_members m JOIN tb_boards b ON b.id=m.board
+            SELECT b.id,b.state->>'name', t.id,t.name,t.owner,b.state->>'lead',
+                   b.state->'pending'->>'from',b.state->'pending'->>'to'
+            FROM tb_members m JOIN tb_boards b ON b.id=m.board JOIN tb_teams t ON t.id=b.team_id
             WHERE m.handle=$1 ORDER BY lower(b.state->>'name'),b.id
             """, user);
         await using var rows = await cmd.ExecuteReaderAsync(ct);
         var boards = new List<object>();
-        while (await rows.ReadAsync(ct)) boards.Add(new { id = rows.GetGuid(0), name = rows.GetString(1) });
-        return new { user, boards };
+        var teams = new Dictionary<Guid, object>();
+        while (await rows.ReadAsync(ct))
+        {
+            var teamId = rows.GetGuid(2);
+            teams.TryAdd(teamId, new { id = teamId, name = rows.GetString(3), canManage = rows.GetString(4) == user });
+            var from = rows.IsDBNull(6) ? null : rows.GetString(6);
+            var to = rows.IsDBNull(7) ? null : rows.GetString(7);
+            boards.Add(new { id = rows.GetGuid(0), name = rows.GetString(1), teamId, lead = rows.GetString(5),
+                from, to, canPickUp = from != null && from != user && (string.IsNullOrEmpty(to) || to == user) });
+        }
+        return new { user, teams = teams.Values, boards };
     }
 
     private sealed record View(string Owner, int Revision, Board State, string[] Members);
@@ -161,9 +193,15 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
     public async Task Delete(Guid id, string user, int revision, string name, CancellationToken ct)
     {
         await using var c = await db.OpenConnectionAsync(ct);
-        await using var cmd = Sql(c, "DELETE FROM tb_boards WHERE id=$1 AND owner=$2 AND revision=$3 AND state->>'name'=$4",
+        await using var tx = await c.BeginTransactionAsync(ct);
+        await using var guard = Sql(c, "SELECT handle FROM tb_users WHERE handle=$1 FOR UPDATE", user);
+        await guard.ExecuteScalarAsync(ct);
+        await using var cmd = Sql(c, "DELETE FROM tb_boards WHERE id=$1 AND owner=$2 AND revision=$3 AND state->>'name'=$4 RETURNING team_id",
             id, user, revision, Board.Field(name, 64, "Board name"));
-        if (await cmd.ExecuteNonQueryAsync(ct) != 1) throw new WorkspaceError(409, "Check the board name and refresh your creator session.");
+        if (await cmd.ExecuteScalarAsync(ct) is not Guid teamId) throw new WorkspaceError(409, "Check the board name and refresh your creator session.");
+        await using var empty = Sql(c, "DELETE FROM tb_teams WHERE id=$1 AND NOT EXISTS(SELECT FROM tb_boards WHERE team_id=$1)", teamId);
+        await empty.ExecuteNonQueryAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
     public async Task<string> Invite(Guid id, string user, CancellationToken ct)

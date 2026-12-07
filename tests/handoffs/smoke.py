@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from http.cookiejar import CookieJar
 import json
+import os
 import secrets
 from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPCookieProcessor, Request
@@ -39,6 +40,17 @@ def run(base, inference):
     signup(ben, incoming)
     signup(outsider, "guest_" + suffix)
     board = "/boards/" + alice.call("/boards", "POST", {"value":"Customer support"})["id"]
+    outsider.call("/admin/overview", status=401)
+    alice.call("/admin"+board, status=401)
+    admin = Browser(base)
+    secret = os.getenv("TURNBOOK_ADMIN_PASSWORD")
+    if secret:
+        admin.call("/admin/login","POST",{"username":"admin","password":secrets.token_hex(32)},status=401)
+        admin.call("/admin/login","POST",{"username":"admin","password":secret},status=204)
+        summary = admin.call("/admin/overview")
+        assert summary["users"] >= 3 and summary["teams"] >= 1 and summary["boardCount"] >= 1
+        assert admin.call("/admin"+board)["owner"] == lead
+        admin.call("/me",status=401)
     outsider.call(board, status=404)
     outsider.call(board + "/invite", "POST", status=403)
     alice.call(board + "/invite", "POST", status=403, headers={"Origin": "https://invalid.example"})
@@ -46,6 +58,9 @@ def run(base, inference):
     invite = alice.call(board + "/invite", "POST")["url"].split("#invite=")[1]
     ben.call("/join", "POST", {"value":invite})
     outsider.call("/join", "POST", {"value":invite}, status=404)
+    team = alice.call("/me")["teams"][0]["id"]
+    ben.call("/boards","POST",{"value":"Other desk","teamId":team},status=404)
+    assert len(ben.call("/me")["boards"]) == 1
     state = lambda: alice.call(board)
     rev = lambda: state()["revision"]
     def change(session, action, body, status=204, revision=None, method="POST"):
@@ -84,6 +99,12 @@ def run(base, inference):
     receipt = ben.call(receipt_path)
     assert receipt["by"] == incoming and receipt["packet"]["items"] == published["items"]
     outsider.call(receipt_path,status=404)
+    if secret:
+        assert admin.call("/admin"+receipt_path) == receipt
+        admin.call("/admin/users/guest_"+suffix+"/sign-out","POST")
+        outsider.call("/me",status=401)
+        admin.call("/admin/logout","POST",status=204)
+        admin.call("/admin/overview",status=401)
     change(ben, "items/"+carried[0]["id"], {"item":{**item,"next":"Carrier confirmed delivery."}}, method="PUT")
     assert alice.call(receipt_path) == receipt
     change(ben, "publish", {"to":lead,"note":"Carrier confirmed delivery."})

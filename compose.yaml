@@ -11,6 +11,7 @@ services:
     environment:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${WORKSPACE_PORT:-8080}}
       WORKSPACE_PROVISION_KEY: ${WORKSPACE_PROVISION_KEY:?Set a random provisioning key of at least 32 characters}
+      TURNBOOK_ADMIN_PASSWORD: ${TURNBOOK_ADMIN_PASSWORD:-}
       PGHOST: postgres
       PGDATABASE: fieldnotes
       PGUSER: fieldnotes

@@ -21,16 +21,29 @@ internal sealed record WorkspaceConfig(byte[] ProvisionHash, string PublicBaseUr
         var connection = config["WORKSPACE_DB"];
         if (string.IsNullOrWhiteSpace(connection) && config["WORKSPACE_DATABASE_URL"] is { Length: > 0 } databaseUrl)
         {
-            var db = new Uri(databaseUrl);
+            const string invalid = "Invalid PostgreSQL URL. Use WORKSPACE_DB for other driver options.";
+            if (!Uri.TryCreate(databaseUrl, UriKind.Absolute, out var db) || db.Scheme is not ("postgresql" or "postgres") ||
+                db.Host.Length == 0 || db.Fragment.Length != 0 || db.AbsolutePath.Trim('/').Length == 0)
+                throw new InvalidOperationException(invalid);
             var credentials = db.UserInfo.Split(':', 2);
-            if (db.Scheme is not ("postgresql" or "postgres") || credentials.Length != 2 || db.Query.Length != 0)
-                throw new InvalidOperationException("WORKSPACE_DATABASE_URL must be a PostgreSQL connection URL. Use WORKSPACE_DB for driver options.");
-            connection = new NpgsqlConnectionStringBuilder
+            if (credentials.Length != 2 || credentials.Any(string.IsNullOrEmpty)) throw new InvalidOperationException(invalid);
+            var builder = new NpgsqlConnectionStringBuilder
             {
                 Host = db.Host, Port = db.Port > 0 ? db.Port : 5432,
                 Database = Uri.UnescapeDataString(db.AbsolutePath.TrimStart('/')),
                 Username = Uri.UnescapeDataString(credentials[0]), Password = Uri.UnescapeDataString(credentials[1])
-            }.ConnectionString;
+            };
+            foreach (var option in Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(db.Query))
+            {
+                if (option.Value.Count != 1) throw new InvalidOperationException(invalid);
+                switch (option.Key, option.Value[0])
+                {
+                    case ("sslmode", "require" or "verify-full"): builder.SslMode = SslMode.VerifyFull; break;
+                    case ("channel_binding", "require"): builder.ChannelBinding = ChannelBinding.Require; break;
+                    default: throw new InvalidOperationException(invalid);
+                }
+            }
+            connection = builder.ConnectionString;
         }
         if (string.IsNullOrWhiteSpace(connection))
         {

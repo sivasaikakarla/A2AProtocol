@@ -6,12 +6,12 @@ Give an AI client a private collection of documents to work with. Upload a suppo
 
 ## Deploy on Render
 
-1. Create a **Blueprint** from this repository. Choose the branch containing `render.yaml`. Review the paid web service and PostgreSQL plans before applying.
+1. Follow the [free deployment instructions](../README.md#deploy-a-shared-board) to connect the Render Free web service to Neon Free PostgreSQL.
 2. Open the **turnbook-web** service. To enable hybrid vector retrieval and the two research agents, add `NVIDIA_API_KEY` as a secret and redeploy **before uploading**. Without a key, full-text search and MCP work immediately.
 3. Copy the generated `WORKSPACE_PROVISION_KEY` from the service environment. Open `/workspace/index.html` on the service URL, choose **Create workspace**, and enter that key. Save the workspace ID and both access keys in your password manager. Issue a workspace to each team and keep the provisioning key with the operator.
 4. Upload a document and search for a phrase it contains. Copy the displayed JSON into `.vscode/mcp.json`. Start the server from VS Code and enter the **reader key** at the prompt. Ask your agent to search the workspace and cite the filename, page and passage.
 
-The Blueprint uses the service’s HTTPS URL and an internal database connection. For a custom domain, set `PUBLIC_BASE_URL` to its HTTPS origin. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [VS Code MCP configuration](https://code.visualstudio.com/docs/agent-customization/mcp-servers)
+The Blueprint uses the service’s HTTPS URL and a TLS connection to Neon. For a custom domain, set `PUBLIC_BASE_URL` to its HTTPS origin. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [VS Code MCP configuration](https://code.visualstudio.com/docs/agent-customization/mcp-servers)
 
 ## Run with Docker Compose
 
