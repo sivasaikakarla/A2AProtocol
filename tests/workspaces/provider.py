@@ -13,7 +13,16 @@ class Provider(BaseHTTPRequestHandler):
             result = {"data": [{"index": i, "embedding": [1] + [0] * 1023} for i in range(len(data["input"]))]}
         elif self.path == "/v1/chat/completions":
             system, user = [m["content"] for m in data["messages"]]
-            if "retrieval researcher" in system:
+            if "shift intake agent" in system:
+                answer = json.dumps([
+                    {"title":"Check carrier reply","next":"Check at 15:00.","quote":"Check the carrier reply at 15:00."},
+                    {"title":"Fix banner","next":"","quote":"The banner issue is resolved."},
+                    {"title":"Invented task","next":"","quote":"Invented evidence."}])
+            elif "shift evidence reviewer" in system:
+                packet = json.loads(user)
+                assert len(packet["proposals"]) == 2
+                answer = json.dumps([{"index":0,"keep":True},{"index":1,"keep":False}])
+            elif "retrieval researcher" in system:
                 answer = "pager escalation minutes"
             elif "evidence reviewer" in system:
                 packet = json.loads(user)
