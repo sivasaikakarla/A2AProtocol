@@ -2,6 +2,8 @@
 
 A shift handoff board for customer support and operations teams. When the morning lead goes offline, the evening lead can see which customer cases are blocked, what to do next and who has agreed to take over. Both shifts can reopen the receipt and see exactly what was handed over.
 
+**[Open Turnbook](https://turnbook-web.onrender.com/)** to try the example shift immediately, or sign in to see your teams and incoming handoffs. The free host can take about a minute to wake after an idle period.
+
 ![Turnbook example board with a refund queue, a blocked carrier case, their owners and the current shift lead](docs/turnbook-board.webp)
 
 ## Try a handoff
