@@ -44,6 +44,18 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
                 board uuid REFERENCES tb_boards ON DELETE CASCADE, handle text REFERENCES tb_users,
                 PRIMARY KEY(board,handle));
             CREATE INDEX IF NOT EXISTS tb_member_boards ON tb_members(handle);
+            CREATE TABLE IF NOT EXISTS tb_team_members (
+                team uuid NOT NULL REFERENCES tb_teams ON DELETE CASCADE, handle text NOT NULL REFERENCES tb_users,
+                PRIMARY KEY(team,handle));
+            CREATE INDEX IF NOT EXISTS tb_team_member_teams ON tb_team_members(handle);
+            INSERT INTO tb_team_members SELECT DISTINCT b.team_id,m.handle FROM tb_members m JOIN tb_boards b ON b.id=m.board
+                ON CONFLICT DO NOTHING;
+            CREATE TABLE IF NOT EXISTS tb_invitations (
+                id uuid PRIMARY KEY, team uuid NOT NULL REFERENCES tb_teams ON DELETE CASCADE,
+                board uuid REFERENCES tb_boards ON DELETE CASCADE, sender text NOT NULL REFERENCES tb_users,
+                recipient text NOT NULL REFERENCES tb_users, expires timestamptz NOT NULL,
+                UNIQUE NULLS NOT DISTINCT(team,board,recipient));
+            CREATE INDEX IF NOT EXISTS tb_invitation_inbox ON tb_invitations(recipient,expires);
             CREATE TABLE IF NOT EXISTS tb_history (
                 board uuid REFERENCES tb_boards ON DELETE CASCADE, id uuid NOT NULL, closed timestamptz NOT NULL,
                 receipt jsonb NOT NULL, PRIMARY KEY(board,id));
@@ -70,6 +82,8 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
             await using var team = Sql(c, "INSERT INTO tb_teams VALUES($1,$2,$3)", teamId.Value,
                 Board.Field(teamName ?? board.Name, 64, "Team name"), user);
             await team.ExecuteNonQueryAsync(ct);
+            await using var membership = Sql(c, "INSERT INTO tb_team_members VALUES($1,$2)", teamId.Value, user);
+            await membership.ExecuteNonQueryAsync(ct);
         }
         else
         {
@@ -88,25 +102,41 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
     public async Task<object> Home(string user, CancellationToken ct)
     {
         await using var c = await db.OpenConnectionAsync(ct);
-        await using var cmd = Sql(c, """
-            SELECT b.id,b.state->>'name', t.id,t.name,t.owner,b.state->>'lead',
-                   b.state->'pending'->>'from',b.state->'pending'->>'to'
-            FROM tb_members m JOIN tb_boards b ON b.id=m.board JOIN tb_teams t ON t.id=b.team_id
-            WHERE m.handle=$1 ORDER BY lower(b.state->>'name'),b.id
+        await using var tx = await c.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        var teams = new List<object>();
+        await using var roster = Sql(c, """
+            SELECT t.id,t.name,t.owner FROM tb_team_members m JOIN tb_teams t ON t.id=m.team
+            WHERE m.handle=$1 ORDER BY lower(t.name),t.id
             """, user);
-        await using var rows = await cmd.ExecuteReaderAsync(ct);
+        await using (var rows = await roster.ExecuteReaderAsync(ct))
+            while (await rows.ReadAsync(ct))
+                teams.Add(new { id = rows.GetGuid(0), name = rows.GetString(1), canManage = rows.GetString(2) == user });
+
         var boards = new List<object>();
-        var teams = new Dictionary<Guid, object>();
-        while (await rows.ReadAsync(ct))
-        {
-            var teamId = rows.GetGuid(2);
-            teams.TryAdd(teamId, new { id = teamId, name = rows.GetString(3), canManage = rows.GetString(4) == user });
-            var from = rows.IsDBNull(6) ? null : rows.GetString(6);
-            var to = rows.IsDBNull(7) ? null : rows.GetString(7);
-            boards.Add(new { id = rows.GetGuid(0), name = rows.GetString(1), teamId, lead = rows.GetString(5),
-                from, to, canPickUp = from != null && from != user && (string.IsNullOrEmpty(to) || to == user) });
-        }
-        return new { user, teams = teams.Values, boards };
+        await using var cmd = Sql(c, """
+            SELECT b.id,b.state->>'name',b.team_id,b.state->>'lead',b.state->'pending'->>'from',b.state->'pending'->>'to'
+            FROM tb_members m JOIN tb_boards b ON b.id=m.board WHERE m.handle=$1 ORDER BY lower(b.state->>'name'),b.id
+            """, user);
+        await using (var rows = await cmd.ExecuteReaderAsync(ct))
+            while (await rows.ReadAsync(ct))
+            {
+                var from = rows.IsDBNull(4) ? null : rows.GetString(4);
+                var to = rows.IsDBNull(5) ? null : rows.GetString(5);
+                boards.Add(new { id = rows.GetGuid(0), name = rows.GetString(1), teamId = rows.GetGuid(2), lead = rows.GetString(3),
+                    from, to, canPickUp = from != null && from != user && (string.IsNullOrEmpty(to) || to == user) });
+            }
+
+        var invitations = new List<object>();
+        await using var inbox = Sql(c, """
+            SELECT i.id,t.name,b.state->>'name',i.sender FROM tb_invitations i JOIN tb_teams t ON t.id=i.team
+            LEFT JOIN tb_boards b ON b.id=i.board WHERE i.recipient=$1 AND i.expires>now() ORDER BY i.expires,i.id
+            """, user);
+        await using (var rows = await inbox.ExecuteReaderAsync(ct))
+            while (await rows.ReadAsync(ct))
+                invitations.Add(new { id = rows.GetGuid(0), team = rows.GetString(1),
+                    board = rows.IsDBNull(2) ? null : rows.GetString(2), sender = rows.GetString(3) });
+        await tx.CommitAsync(ct);
+        return new { user, teams, boards, invitations };
     }
 
     private sealed record View(string Owner, int Revision, Board State, string[] Members);
@@ -176,11 +206,13 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
         await using var tx = await c.BeginTransactionAsync(ct);
         var view = await Load(c, id, user, true, ct);
         if (view.Owner != user) throw new WorkspaceError(403, "Only the creator can manage board members.");
-        if (revision != view.Revision) throw new WorkspaceError(409, "The board changed. Reopen team settings.");
+        if (revision != view.Revision) throw new WorkspaceError(409, "The board changed. Reopen board settings.");
         view.State.Editable();
         if (target == user || !view.Members.Contains(target)) throw new WorkspaceError(400, "Choose another member.");
         await using var remove = Sql(c, "DELETE FROM tb_members WHERE board=$1 AND handle=$2", id, target);
         await remove.ExecuteNonQueryAsync(ct);
+        await using var retract = Sql(c, "DELETE FROM tb_invitations WHERE board=$1 AND sender=$2", id, target);
+        await retract.ExecuteNonQueryAsync(ct);
         if (view.State.Lead == target) view.State.Lead = user;
         view.State.Items = view.State.Items.Select(i => i.Owner == target ? i with { Owner = "" } : i).ToList();
         await using var save = Sql(c, """
@@ -193,43 +225,9 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
     public async Task Delete(Guid id, string user, int revision, string name, CancellationToken ct)
     {
         await using var c = await db.OpenConnectionAsync(ct);
-        await using var tx = await c.BeginTransactionAsync(ct);
-        await using var guard = Sql(c, "SELECT handle FROM tb_users WHERE handle=$1 FOR UPDATE", user);
-        await guard.ExecuteScalarAsync(ct);
-        await using var cmd = Sql(c, "DELETE FROM tb_boards WHERE id=$1 AND owner=$2 AND revision=$3 AND state->>'name'=$4 RETURNING team_id",
+        await using var cmd = Sql(c, "DELETE FROM tb_boards WHERE id=$1 AND owner=$2 AND revision=$3 AND state->>'name'=$4",
             id, user, revision, Board.Field(name, 64, "Board name"));
-        if (await cmd.ExecuteScalarAsync(ct) is not Guid teamId) throw new WorkspaceError(409, "Check the board name and refresh your creator session.");
-        await using var empty = Sql(c, "DELETE FROM tb_teams WHERE id=$1 AND NOT EXISTS(SELECT FROM tb_boards WHERE team_id=$1)", teamId);
-        await empty.ExecuteNonQueryAsync(ct);
-        await tx.CommitAsync(ct);
-    }
-
-    public async Task<string> Invite(Guid id, string user, CancellationToken ct)
-    {
-        var token = WorkspaceConfig.NewKey();
-        await using var c = await db.OpenConnectionAsync(ct);
-        await using var cmd = Sql(c, """
-            UPDATE tb_boards SET invite_hash=$3,invite_expires=now()+interval '2 days' WHERE id=$1 AND owner=$2
-            """, id, user, WorkspaceConfig.Hash(token));
-        if (await cmd.ExecuteNonQueryAsync(ct) != 1) throw new WorkspaceError(403, "Only the board creator can invite a teammate.");
-        return token;
-    }
-
-    public async Task<Guid> Join(string token, string user, CancellationToken ct)
-    {
-        await using var c = await db.OpenConnectionAsync(ct);
-        await using var tx = await c.BeginTransactionAsync(ct);
-        await using var find = Sql(c, "SELECT id FROM tb_boards WHERE invite_hash=$1 AND invite_expires>now() FOR UPDATE",
-            WorkspaceConfig.Hash(Board.Field(token, 64, "Invitation")));
-        if (await find.ExecuteScalarAsync(ct) is not Guid id) throw new WorkspaceError(404, "This invitation has expired or has already been used.");
-        await using var insert = Sql(c, "INSERT INTO tb_members VALUES($1,$2) ON CONFLICT DO NOTHING", id, user);
-        if (await insert.ExecuteNonQueryAsync(ct) == 1)
-        {
-            await using var consume = Sql(c, "UPDATE tb_boards SET invite_hash=NULL,invite_expires=NULL,revision=revision+1 WHERE id=$1", id);
-            await consume.ExecuteNonQueryAsync(ct);
-        }
-        await tx.CommitAsync(ct);
-        return id;
+        if (await cmd.ExecuteNonQueryAsync(ct) != 1) throw new WorkspaceError(409, "Check the board name and refresh your creator session.");
     }
 
     public async Task ReserveDraft(Guid id, string user, CancellationToken ct)

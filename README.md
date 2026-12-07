@@ -17,16 +17,18 @@ Use two browser profiles or put the incoming teammate in a private window. Each 
 | Who | What to do | What you will see |
 | --- | --- | --- |
 | Morning lead | Choose **Create team board**, create an account and save the recovery code. Set the team to **Customer Operations** and the board to **Delivery Desk**. | You lead the first shift. **Overview** shows **1 team**, **1 board**, **0 ready for pickup**. |
-| Morning lead | On Delivery Desk choose **Invite teammate → Create invite link**. Share the link privately. | The link admits one teammate to this board and expires after 48 hours. A new link replaces the last unused one. |
-| Evening lead | Open the invite, sign in or create an account, then choose **Join board**. | Delivery Desk opens. Your Overview includes Customer Operations and Delivery Desk. |
+| Team owner | Ask the evening lead to register. Under **Overview → Team roster**, enter their Turnbook username and choose **Invite to team**. | The evening lead sees an invitation in **Overview → Invitations** and chooses **Join team**. They can see the roster. Their board count starts at zero. |
+| Board member | On Delivery Desk, choose **Invite teammate**, pick the evening lead from the team roster and choose **Invite to board**. | The evening lead chooses **Join board** in Overview. Delivery Desk opens and they can read the queue. Invitations expire after 48 hours. |
 | Morning lead | Add a case, assign its next action, then choose **Send handoff**. Select the evening lead and write the shift note. | The board freezes the sent snapshot. The sender or board creator can recall it to correct a mistake. |
 | Evening lead | Open **Overview → Ready for pickup → Review & pick up**. Read the note and items, then choose **Acknowledge & take lead**. | You become the lead. Open and blocked work carries forward. The pickup disappears from your inbox. Both teammates can see the timestamped receipt under **Handoff log**. |
+
+**Choosing teams and boards.** Keep departments such as Support, Tech, IT or HR as teams for as long as those groups work together. The team owner controls who joins by inviting an existing username. Board members can then invite colleagues from that team to their board. If Sunrisers, Afternoonmatchers and Nightbloomers all handle the same tickets, give them one **Support Queue** board and hand it over at shift change. Create separate boards for separate queues, such as Customer Tickets and Incident Response. A team can have several boards, and an account can belong to several teams. Deleting the last board keeps the team and its roster available for the next queue.
 
 **How the counts work.** A team groups related boards. Boards have their own membership. The team creator can add a second board to Customer Operations using **Create board → Team**. The creator then sees one team and two boards. A teammate invited only to Delivery Desk sees one team and one board. The example board is excluded. Each existing board from an older installation starts in a team of the same name.
 
 **Who can pick up?** A named handoff appears only in that recipient’s pickup inbox. Choose **Next available teammate** to let any other board member claim the shift. The first acknowledgement takes the lead. Members can also choose **Pick up shift** on the board. If a teammate sees zero, check that they joined the correct board and that the current lead has sent the handoff to them or the next available teammate. The visible board and overview refresh every 15 seconds. Reload for an immediate update.
 
-The creator can remove a member or delete a board under **Team settings**. Removing a member revokes board access and unassigns their current work. Completed items remain in the handoff receipt. The log shows the latest 30 receipts.
+The creator can remove a member or delete a board under **Board settings**. Removing a member revokes board access and unassigns their current work. Completed items remain in the handoff receipt. The log shows the latest 30 receipts.
 
 ## Run locally
 
@@ -36,7 +38,7 @@ With Docker Compose and OpenSSL installed, run this command from the repository:
 ./scripts/start-turnbook.sh
 ```
 
-Open [Turnbook on localhost](http://localhost:8080). The script generates local secrets in the ignored `.env.turnbook` file on first launch. Keep that file and the PostgreSQL volume across restarts. Your teammates access a shared HTTPS deployment using the instructions below. Loopback invite links are for testing with two browsers on one computer.
+Open [Turnbook on localhost](http://localhost:8080). The script generates local secrets in the ignored `.env.turnbook` file on first launch. Keep that file and the PostgreSQL volume across restarts. Your teammates access a shared HTTPS deployment using the instructions below. You can test local invitations with two browser profiles on one computer.
 
 ## Deploy a shared board
 

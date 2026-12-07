@@ -11,6 +11,7 @@ internal static class TurnbookApi
     internal static void AddTurnbook(this IServiceCollection services)
     {
         services.AddSingleton<TurnbookStore>();
+        services.AddSingleton<TeamInvitations>();
         services.AddSingleton<Accounts>();
         services.AddSingleton<TurnbookAdmin>();
         services.AddScoped<ShiftAgents>();
@@ -58,14 +59,13 @@ internal static class TurnbookApi
         { await a.Logout(ctx, ct); return Results.NoContent(); });
         member.MapPost("/boards", async (NewBoard body, HttpContext ctx, TurnbookStore s, CancellationToken ct) =>
             new { id = await s.Create(User(ctx), body.Value, body.TeamId, body.TeamName, ct) });
-        member.MapPost("/join", async (Name body, HttpContext ctx, TurnbookStore s, CancellationToken ct) =>
-            new { id = await s.Join(body.Value, User(ctx), ct) });
+        member.MapPost("/join", () => Results.Problem(statusCode: 410,
+            detail: "Invitation links have been retired. Ask your teammate to invite your username in Turnbook."));
+        TeamInvitations.Map(member);
         var boards = member.MapGroup("/boards/{id:guid}");
         boards.MapGet("", (Guid id, HttpContext ctx, TurnbookStore s, CancellationToken ct) => s.Get(id, User(ctx), ct));
         boards.MapGet("/history/{receipt:guid}", (Guid id, Guid receipt, HttpContext ctx, TurnbookStore s, CancellationToken ct) =>
             s.History(id, receipt, User(ctx), ct));
-        boards.MapPost("/invite", async (Guid id, HttpContext ctx, TurnbookStore s, WorkspaceConfig cfg, CancellationToken ct) =>
-            new { url = cfg.PublicBaseUrl + "/#invite=" + await s.Invite(id, User(ctx), ct) });
         boards.MapPost("/items", async (Guid id, ItemsBody body, HttpContext ctx, TurnbookStore s, CancellationToken ct) =>
         {
             if (body.Items is not { Count: >= 1 and <= 6 } || body.Items.Any(i => i == null))
