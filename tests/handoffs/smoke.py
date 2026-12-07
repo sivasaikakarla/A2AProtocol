@@ -109,7 +109,17 @@ def run(base, inference):
     recovered.call("/logout","POST",status=204)
     recovered.call("/me",status=401)
     recovered.call("/login","POST",{"handle":lead,"password":new_password})
-    assert recovered.call(board)["owner"] == lead
+    current = recovered.call(board)
+    assert current["owner"] == lead
+    ben.call(board+"/remove-member","POST",{"revision":current["revision"],"value":lead},status=403)
+    recovered.call(board+"/remove-member","POST",{"revision":current["revision"],"value":incoming},status=204)
+    ben.call(board,status=404)
+    current = recovered.call(board)
+    assert current["state"]["lead"] == lead and current["state"]["items"][0]["owner"] == ""
+    assert recovered.call(receipt_path) == receipt
+    recovered.call(board+"/delete","POST",{"revision":current["revision"],"value":"wrong name"},status=409)
+    recovered.call(board+"/delete","POST",{"revision":current["revision"],"value":"Customer support"},status=204)
+    recovered.call(board,status=404)
     print("Passed account recovery, invitations, isolated boards, stale edits, draft freeze, concurrent pickup, carryover and immutable receipts.")
 
 

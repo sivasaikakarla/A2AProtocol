@@ -1,92 +1,61 @@
-# Fieldnotes
+# Turnbook
 
-Give an AI client a private collection of documents to work with. Upload a support handbook, product spec or on-call runbook, then copy one JSON configuration to connect VS Code to that workspace over Streamable HTTP MCP. A browser console and REST API use the same workspace.
+A shift handoff board for customer support and operations teams. When the morning lead goes offline, the evening lead can see which customer cases are blocked, what to do next and who has agreed to take over. Both shifts can reopen the receipt and see exactly what was handed over.
 
-![Fieldnotes CI](https://github.com/sivasaikakarla/A2AProtocol/actions/workflows/ci.yml/badge.svg)
+![Turnbook example board with a refund queue, a blocked carrier case, their owners and the current shift lead](docs/turnbook-board.webp)
 
-## Deploy on Render
+## Try a handoff
 
-1. Create a **Blueprint** from this repository. Choose the branch containing `render.yaml`. Review the paid web service and PostgreSQL plans before applying.
-2. Open the **fieldnotes-api** service. To enable hybrid vector retrieval and the two research agents, add `NVIDIA_API_KEY` as a secret and redeploy **before uploading**. Without a key, full-text search and MCP work immediately.
-3. Copy the generated `WORKSPACE_PROVISION_KEY` from the service environment. Open the service URL, choose **Create workspace**, and enter that key. Save the workspace ID and both access keys in your password manager. Issue a workspace to each team and keep the provisioning key with the operator.
-4. Upload a document and search for a phrase it contains. Copy the displayed JSON into `.vscode/mcp.json`. Start the server from VS Code and enter the **reader key** at the prompt. Ask your agent to search the workspace and cite the filename, page and passage.
+Open the app in a browser. The example board works immediately. Choose **Send handoff**, add a shift note, then **Try incoming shift** to walk through pickup. Open **Handoff log** to see the receipt. Example changes last for the current tab.
 
-The Blueprint uses the service’s HTTPS URL and an internal database connection. For a custom domain, set `PUBLIC_BASE_URL` to its HTTPS origin. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [VS Code MCP configuration](https://code.visualstudio.com/docs/agent-customization/mcp-servers)
+For your team:
 
-## Run with Docker Compose
+1. Choose **Create team board**, create a username and password, and save the recovery code. Name your board after your team or desk.
+2. Choose **Invite teammate**. Send the single-use link to your colleague. They sign in or create their own account to join. Each invitation is valid for 48 hours. Generating a new link replaces the previous unused one.
+3. Add items with the next action, owner, priority and status. Anyone on the team can update the queue while a shift is active.
+4. The current lead chooses **Send handoff**, writes a note and selects the incoming teammate. The queue is frozen while the handoff awaits pickup. The sender or board creator can recall it to make a correction.
+5. The incoming teammate chooses **Pick up shift**. Open and blocked items carry forward with their owners. Completed items stay in the timestamped receipt. The log shows the latest 30 receipts.
 
-From the repository root, generate two secrets in your shell. Save them in your deployment’s secret manager for subsequent restarts.
+The board refreshes every 15 seconds while it is visible. Conflicting edits prompt a refresh. The creator can remove a teammate or delete a board from **Team settings**. Removing a teammate revokes board access and unassigns their current work. Historical receipts preserve the original handoff.
+
+## Run locally
+
+With Docker Compose and OpenSSL installed, run this command from the repository:
 
 ```sh
-export WORKSPACE_PROVISION_KEY="$(openssl rand -hex 32)"
-export WORKSPACE_DB_PASSWORD="$(openssl rand -hex 32)"
-# Optional: supply NVIDIA_API_KEY from your secret manager before indexing.
-docker compose up -d --build
-curl --fail http://localhost:8080/health/ready
+./scripts/start-turnbook.sh
 ```
 
-Open [the local console](http://localhost:8080). Enter the provisioning key you generated to create a workspace. Compose binds the API to loopback and keeps PostgreSQL on an internal network. For a server deployment, put an HTTPS reverse proxy in front of port 8080 and set `PUBLIC_BASE_URL`. If you change `WORKSPACE_PORT`, set the matching public URL. The database persists in the `documents` volume. Back up that database to retain passages, embeddings and workspace access.
+Open [Turnbook on localhost](http://localhost:8080). The script generates local secrets in the ignored `.env.turnbook` file on first launch. Keep that file and the PostgreSQL volume across restarts. Your teammates access a shared HTTPS deployment using the instructions below. Loopback invite links are for testing with two browsers on one computer.
 
-## Try the API
+## Deploy a shared board
 
-The following Bash example uses `curl` and `jq`. It uploads a synthetic runbook and retrieves its source passage. Set `BASE` to your service’s HTTPS origin for a remote deployment.
+[Deploy Turnbook to Render](https://render.com/deploy?repo=https://github.com/sivasaikakarla/A2AProtocol)
 
-```bash
-BASE=http://localhost:8080
-SPACE=$(curl --fail-with-body -sS -X POST "$BASE/v1/workspaces" \
-  -H "Authorization: Bearer $WORKSPACE_PROVISION_KEY")
-W="$BASE/v1/workspaces/$(jq -r .id <<<"$SPACE")"
-OWNER=$(jq -r .ownerKey <<<"$SPACE")
-READER=$(jq -r .readerKey <<<"$SPACE")
+Review the paid web service and private PostgreSQL instance listed in the Blueprint, then confirm in your Render account. After the health check passes, open the web service URL and create your first team board. The same HTTPS origin serves the UI and API. For a custom domain, set `PUBLIC_BASE_URL` to its HTTPS origin. Subsequent releases can be deployed manually from Render.
 
-curl --fail-with-body -sS "$W/documents?filename=oncall.md" \
-  -H "Authorization: Bearer $OWNER" -H 'Content-Type: text/markdown' \
-  --data-binary 'Pager escalation begins after twelve minutes.'
-curl --fail-with-body -sS "$W/search" -H "Authorization: Bearer $READER" \
-  --json '{"query":"When does pager escalation begin?"}'
-jq .mcp <<<"$SPACE"
+For another host, run the root Compose stack behind an HTTPS reverse proxy and set `PUBLIC_BASE_URL` to the public origin. The default API binding is `127.0.0.1:8080`. For an external database, the app accepts an Npgsql connection string in `WORKSPACE_DB` and requires the pgvector extension used by the optional document service. The health endpoint is `GET /health/ready`. Back up PostgreSQL to retain accounts, team membership, the queue and handoff receipts.
+
+## Optional AI drafting
+
+Set `NVIDIA_API_KEY` in the web service environment and redeploy to enable **Review shift notes** on team boards. With Compose, export the key before running the start script. The ordinary shift workflow works without a model key.
+
+An intake agent extracts proposed work items from the notes you submit. A second agent checks the candidates against those notes and rejects unsupported or completed work. The UI shows the supporting quotation for each suggestion. Pick and edit the items before adding them to the queue. Drafting sends the submitted notes to NVIDIA. The server limits attempts to five per board and forty across the deployment per UTC day.
+
+## Accounts and storage
+
+Turnbook uses usernames, hashed passwords and 30-day HTTP-only sessions. Account recovery uses the code shown at signup. Resetting a password rotates the recovery code and signs out previous sessions. Each board has private membership. A browser session can belong to several boards.
+
+## Development
+
+The hosted app uses ASP.NET Core 10, PostgreSQL and a browser UI served by the same process. CI builds the release image, runs the .NET suites, and exercises handoff workflows through HTTP and two separate Chrome sessions. To run the handoff tests against a **disposable** local deployment:
+
+```sh
+python3 tests/handoffs/smoke.py http://localhost:8080
+npm ci --prefix tests/handoffs --ignore-scripts
+node tests/handoffs/browser.mjs http://localhost:8080
 ```
 
-The MCP endpoint is `$W/mcp`. Clients that support remote Streamable HTTP and custom authorization headers can use this URL with `Authorization: Bearer <reader key>`. The generated VS Code snippet prompts for the secret. Other clients have their own configuration formats.
+The browser test requires Chrome. Both tests create accounts and boards. The inference test in CI uses a deterministic provider fixture.
 
-### Research with two agents
-
-Call `POST $W/research` with the same query body, select **Research answer** in the console, or invoke the `research_documents` MCP tool. The retrieval researcher proposes a second search. The service retrieves passages for both queries using PostgreSQL full-text and pgvector cosine rankings. The evidence reviewer writes findings against those passages. The server verifies that every returned quote occurs in its cited passage and attaches the stored document ID, filename, page and passage number. If no supporting quote survives, the response is `insufficient_evidence`. Claims are model-generated and can be checked against the returned quotes.
-
-When NVIDIA is enabled, document passages and queries go to its embedding API. Research also sends the question and selected passages to its chat API. The host pays any applicable provider charges. With inference disabled, uploaded text and searches stay on the service and its database. Your connected AI client receives the passages it requests. [NVIDIA API access](https://build.nvidia.com/)
-
-## API reference
-
-All workspace paths below are relative to `/v1/workspaces/{id}`. The owner key grants management and read access. Each reader key is scoped to one workspace.
-
-| Method and path | Key | Result |
-| --- | --- | --- |
-| `POST /v1/workspaces` (absolute) | Provisioning | Workspace ID, owner key, reader key and MCP configuration |
-| `GET /connection` | Reader | Client configuration and enabled features |
-| `POST /documents?filename=...` | Owner | Index the raw request body. Returns 201 on first upload and 200 for identical bytes |
-| `GET /documents` | Reader | Indexed file IDs, names and passage counts |
-| `DELETE /documents/{documentId}` | Owner | Delete the file’s passages and vectors |
-| `POST /search` | Reader | Up to six ranked source passages for `{"query":"..."}` |
-| `POST /research` | Reader | Findings with exact source quotations. Requires server-side inference |
-| `POST /reader-key` | Owner | Replace the reader key. The previous key loses access on subsequent requests |
-| `DELETE /v1/workspaces/{id}` (absolute) | Owner | Delete the workspace and all its indexed data |
-| `POST /mcp` | Reader | MCP tools `list_documents`, `search_documents`, `research_documents` |
-
-A workspace holds up to 100 documents. Each upload accepts up to 4 MiB, 100 pages and 120,000 extracted characters. Text and Markdown must be UTF-8. PDF page numbers refer to the original file. Apply OCR to scanned pages first. Text files normally cite page 1. The service stores extracted passages and their metadata. It discards the source upload after indexing. Identical uploads in one workspace return the existing ID. Different bytes create a new document, even with the same name.
-
-Requests are limited to 60 per minute per authenticated workspace per service instance, with a concurrency cap of 16 active requests per instance. A saturated service returns HTTP 429. Ingestion commits the document and its vectors together. Provider failures can be retried with the same bytes. Deleting a workspace revokes both keys. Store the owner key when the workspace is created.
-
-## Configuration and operation
-
-| Setting | Purpose |
-| --- | --- |
-| `WORKSPACE_PROVISION_KEY` | Operator secret of 32–512 characters. Rotate in the host environment and restart |
-| `PUBLIC_BASE_URL` | Canonical origin for the snippet and browser requests. Defaults to `RENDER_EXTERNAL_URL` on Render |
-| `WORKSPACE_DB` | Npgsql connection string for an existing PostgreSQL database with pgvector available |
-| `WORKSPACE_DATABASE_URL` | PostgreSQL URL as supplied by Render. Compose supplies `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` instead |
-| `NVIDIA_API_KEY` | Enables 1,024-dimensional passage/query embeddings and server-side research |
-| `NVIDIA_CHAT_MODEL`, `NVIDIA_EMBEDDING_MODEL` | Override the NIM model IDs. Use a compatible 1,024-dimensional embedding model |
-
-Enable inference before the first upload for a fully vectorized collection. If you enable inference later or switch embedding models, old documents remain full-text searchable. To regenerate their vectors, delete and re-upload the originals. Keep the originals in your own document storage. Check readiness at `GET /health/ready`, which queries the workspace schema.
-
-The hosted Docker image starts with `SERVICE_MODE=workspace`. The original filings application has its own development Compose file and setup guide. [Financial filings demo](docs/FILINGS_DEMO.md) · [MIT license](LICENSE)
+The repository also includes the optional developer document API and the original financial filings demo. [Document API and MCP guide](docs/DOCUMENT_WORKSPACES.md) · [Filings demo](docs/FILINGS_DEMO.md) · [MIT license](LICENSE)

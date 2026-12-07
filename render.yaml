@@ -1,9 +1,10 @@
 services:
   - type: web
-    name: fieldnotes-api
+    name: turnbook-web
     runtime: docker
     plan: starter
     dockerfilePath: ./docker/Dockerfile
+    autoDeployTrigger: 'off'
     healthCheckPath: /health/ready
     envVars:
       - key: ASPNETCORE_URLS
@@ -12,12 +13,12 @@ services:
         generateValue: true
       - key: WORKSPACE_DATABASE_URL
         fromDatabase:
-          name: fieldnotes-db
+          name: turnbook-db
           property: connectionString
 databases:
-  - name: fieldnotes-db
+  - name: turnbook-db
     plan: basic-256mb
     postgresMajorVersion: "16"
-    databaseName: fieldnotes
-    user: fieldnotes
+    databaseName: turnbook
+    user: turnbook
     ipAllowList: []

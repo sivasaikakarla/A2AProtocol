@@ -26,6 +26,7 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
                 handle text PRIMARY KEY, password_hash text NOT NULL, recovery_hash bytea NOT NULL);
             CREATE TABLE IF NOT EXISTS tb_sessions (
                 digest bytea PRIMARY KEY, handle text NOT NULL REFERENCES tb_users, expires timestamptz NOT NULL);
+            CREATE INDEX IF NOT EXISTS tb_session_user ON tb_sessions(handle,expires DESC);
             CREATE INDEX IF NOT EXISTS tb_session_expiry ON tb_sessions(expires);
             CREATE TABLE IF NOT EXISTS tb_boards (
                 id uuid PRIMARY KEY, owner text NOT NULL REFERENCES tb_users, revision integer NOT NULL DEFAULT 1,
@@ -135,6 +136,34 @@ internal sealed class TurnbookStore(NpgsqlDataSource db)
             id, JsonSerializer.Serialize(view.State, Json));
         await update.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);
+    }
+
+    public async Task RemoveMember(Guid id, string user, int revision, string target, CancellationToken ct)
+    {
+        await using var c = await db.OpenConnectionAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var view = await Load(c, id, user, true, ct);
+        if (view.Owner != user) throw new WorkspaceError(403, "Only the creator can manage board members.");
+        if (revision != view.Revision) throw new WorkspaceError(409, "The board changed. Reopen team settings.");
+        view.State.Editable();
+        if (target == user || !view.Members.Contains(target)) throw new WorkspaceError(400, "Choose another member.");
+        await using var remove = Sql(c, "DELETE FROM tb_members WHERE board=$1 AND handle=$2", id, target);
+        await remove.ExecuteNonQueryAsync(ct);
+        if (view.State.Lead == target) view.State.Lead = user;
+        view.State.Items = view.State.Items.Select(i => i.Owner == target ? i with { Owner = "" } : i).ToList();
+        await using var save = Sql(c, """
+            UPDATE tb_boards SET state=$2::jsonb,revision=revision+1,invite_hash=NULL,invite_expires=NULL WHERE id=$1
+            """, id, JsonSerializer.Serialize(view.State, Json));
+        await save.ExecuteNonQueryAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task Delete(Guid id, string user, int revision, string name, CancellationToken ct)
+    {
+        await using var c = await db.OpenConnectionAsync(ct);
+        await using var cmd = Sql(c, "DELETE FROM tb_boards WHERE id=$1 AND owner=$2 AND revision=$3 AND state->>'name'=$4",
+            id, user, revision, Board.Field(name, 64, "Board name"));
+        if (await cmd.ExecuteNonQueryAsync(ct) != 1) throw new WorkspaceError(409, "Check the board name and refresh your creator session.");
     }
 
     public async Task<string> Invite(Guid id, string user, CancellationToken ct)

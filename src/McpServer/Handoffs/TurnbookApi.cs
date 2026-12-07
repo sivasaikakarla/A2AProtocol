@@ -93,6 +93,10 @@ internal static class TurnbookApi
                 await s.Change(id, user, body.Revision, (b, _, owner) => b.Close(user, owner, action == "accept"), ct);
                 return Results.NoContent();
             });
+        boards.MapPost("/remove-member", async (Guid id, ManageBody body, HttpContext ctx, TurnbookStore s, CancellationToken ct) =>
+        { await s.RemoveMember(id, User(ctx), body.Revision, body.Value, ct); return Results.NoContent(); });
+        boards.MapPost("/delete", async (Guid id, ManageBody body, HttpContext ctx, TurnbookStore s, CancellationToken ct) =>
+        { await s.Delete(id, User(ctx), body.Revision, body.Value, ct); return Results.NoContent(); });
         boards.MapPost("/draft", (Guid id, Name body, HttpContext ctx, ShiftAgents agents, CancellationToken ct) =>
             agents.Draft(id, User(ctx), body.Value, ct));
         api.MapGet("/features", (ShiftAgents agents) => new { drafting = agents.Enabled });
@@ -103,5 +107,6 @@ internal static class TurnbookApi
     internal sealed record Version(int Revision);
     internal sealed record ItemsBody(int Revision, List<ItemInput> Items);
     internal sealed record EditBody(int Revision, ItemInput Item);
+    internal sealed record ManageBody(int Revision, string Value);
     internal sealed record PublishBody(int Revision, string To, string Note);
 }
