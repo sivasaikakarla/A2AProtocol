@@ -1,5 +1,6 @@
 import { example, changeExample } from "./example.js";
 
+import { deviceAvailability, draftOnDevice } from "./device-draft.js";
 import { handoffGuide, overviewHTML } from "./overview.js";
 
 const $ = id => document.getElementById(id);
@@ -9,6 +10,7 @@ const opt = (v, label, selected) => `<option value="${esc(v)}" ${v === selected 
 const when = date => new Date(date).toLocaleString(undefined, { month:"short", day:"numeric", hour:"numeric", minute:"2-digit" });
 const titleCase = v => v.charAt(0).toUpperCase() + v.slice(1);
 const sample = example();
+const openDraftAtStart = location.hash === "#ai";
 let board = sample, user = "", boards = [], teams = [], invitations = [], page = "board", filter = "all", drafting = false;
 let busy = false, modalRevision = 0, afterAuth = "", generation = 0;
 let requestedBoard = new URLSearchParams(location.hash.slice(1)).get("board");
@@ -107,7 +109,7 @@ function render() {
         <div class="grid"><section class="panel"><div class="section-head"><h2>Work queue</h2>${pending ? "" : btn("item","＋ Add item","primary")}</div>
         <div class="tabs">${[["all","All",s.items.length],["open","Open",open.length],["blocked","Blocked",blocked.length],["done","Done",done.length]].map(([v,l,n]) => btn("filter",l+" "+n,filter===v?"active":"",v)).join("")}</div>
         ${itemsHTML(rows)}</section><aside class="side"><section class="panel pad"><h2>Board members</h2>${board.members.map(m => `<div class="line"><span class="avatar" aria-hidden="true">${esc(m[0].toUpperCase())}</span><div><strong>@${esc(m)}</strong>${s.lead === m ? '<div class="tag">Current lead</div>' : ""}</div></div>`).join("")}${!demo() && board.owner === user ? btn("settings","Board settings") : ""}</section>
-        ${!pending && (drafting || demo()) ? `<section class="panel pad"><h2>Draft from notes</h2><p class="help">Turn a shift update into items you can review and edit.</p>${btn("draft",demo() ? "Review sample draft" : "Review shift notes")}</section>` : ""}
+        <section class="panel pad"><h2>AI drafting</h2><p class="help">${pending ? "Drafting resumes when this handoff is picked up or recalled." : "Turn shift notes into work items and check the evidence for each suggestion."}</p>${btn("draft","Draft from notes")}</section>
         ${latest ? `<section class="panel pad"><h2>Last handoff</h2><p class="help">@${esc(latest.from)} → @${esc(latest.by)}<br>${esc(when(latest.closed))}</p>${btn("receipt","View receipt","",latest.id)}</section>` : ""}</aside></div>
         ${demo() ? '<p class="preview-note">Try editing an item or sending a handoff. Example changes stay in this tab.</p>' : ""}`;
     }
@@ -265,12 +267,41 @@ async function click(action, value) {
         const r = demo() ? board.receipts[value] : await api(path()+"/history/"+value);
         return show("Handoff receipt",`<p class="notice">${titleCase(r.outcome)} by @${esc(r.by)} · ${esc(when(r.closed))}</p>`+packetHTML(r.packet));
     }
-    if (action === "draft") {
-        if (demo()) return reviewDraft([{title:"Follow up with the carrier",next:"Check the tracking update at 15:00.",quote:"Check the tracking update at 15:00."}]);
-        return show("Draft items from shift notes",form("draft",'<p class="help">NVIDIA processes these notes. An intake agent proposes items and a reviewer checks their evidence. You choose what gets saved.</p><label for="notes">Shift notes</label><textarea id="notes" name="notes" rows="6" maxlength="6000" required></textarea>',"Generate draft"));
+    if (action === "draft-board") { await pickBoard(value); return openDraft(); }
+    if (action === "draft") return openDraft();
+    if (action === "sample-draft") {
+        const note = "The refund has been sent. Check the tracking update at 15:00.";
+        return show("Sample AI draft",`<h3>Example shift note</h3><p>${esc(note)}</p><h3>Suggested open item</h3>
+            <p>Follow up on tracking</p><blockquote class="quote">Check the tracking update at 15:00.</blockquote>
+            <p class="help">The refund was completed. Only the tracking follow-up is suggested. This example is prerecorded.</p>`);
     }
 }
 
+async function openDraft() {
+    const sampleButton = btn("sample-draft","Review sample draft","link");
+    if (page === "overview") {
+        const choices = boards.map(b=>btn("draft-board",b.name+" · "+teams.find(t=>t.id===b.teamId)?.name,"",b.id)).join("");
+        return show("AI drafting",`<p>${choices ? "Choose the board where you want to draft work items." : "Create or join a board to draft your own work items."}</p><div class="actions">${choices}${sampleButton}</div>`);
+    }
+    if (board.state.pending) return show("AI drafting",'<p>Pick up or recall the pending handoff to reopen the queue for drafting.</p>'+sampleButton);
+    const hosted = !demo() && drafting;
+    const available = hosted ? "available" : await deviceAvailability();
+    if (!["available","downloadable","downloading"].includes(available)) {
+        return show("AI drafting",'<p>On-device AI is unavailable in this browser. Try a supported desktop Chrome device to draft your own notes.</p>'+
+            (demo() && drafting ? '<p>Sign in and open a team board to use hosted drafting.</p>' : '<p class="help">Hosted NVIDIA drafting is off on this deployment.</p>')+
+            '<p><a href="https://developer.chrome.com/docs/ai/get-started#required_hardware">Check Chrome device requirements</a></p>'+sampleButton);
+    }
+    const download = available !== "available";
+    const info = hosted ? "Hosted AI is active. NVIDIA processes the shift notes you submit." :
+        (download ? "Chrome needs a model download first. It may be several gigabytes. Start it when you are ready." : "On-device AI is ready.") +
+        " Your browser processes the notes in English on this device.";
+    return show("Draft items from shift notes",form(hosted ? "draft" : "device-draft",
+        `<p class="help">${info} Two agents propose open items and check the supporting text. You choose what to save.</p>
+        <label for="notes">Shift notes</label><textarea id="notes" name="notes" rows="6" maxlength="6000" required></textarea>`,
+        download ? "Download model & draft" : "Generate draft",sampleButton));
+}
+
+let deviceJob;
 async function submit(kind, data) {
     if (["signup","login","recover"].includes(kind)) {
         const result = await api("/"+kind,"POST",data);
@@ -302,13 +333,23 @@ async function submit(kind, data) {
     }
     if (kind === "publish") return mutate("publish",data);
     if (kind === "accept" || kind === "recall") return mutate(kind);
-    if (kind === "draft") {
+    if (kind === "draft" || kind === "device-draft") {
         const status = document.createElement("p");
         status.className = "help"; status.setAttribute("role","status");
         status.textContent = "The intake agent and evidence reviewer are checking your notes…";
         $("dialog-body").append(status);
-        try { return reviewDraft(await api(path()+"/draft","POST",{value:data.notes})); }
-        finally { status.remove(); }
+        if (kind === "draft") {
+            try { return reviewDraft(await api(path()+"/draft","POST",{value:data.notes})); }
+            finally { status.remove(); }
+        }
+        const cancel = document.createElement("button");
+        const controller = new AbortController();
+        deviceJob = controller; cancel.type="button"; cancel.className="btn"; cancel.textContent="Cancel drafting";
+        cancel.onclick=()=>controller.abort(); status.after(cancel);
+        try { reviewDraft(await draftOnDevice(data.notes,controller.signal,text=>status.textContent=text)); }
+        catch { throw Error(controller.signal.aborted ? "Drafting cancelled." : "Chrome could not finish this draft. Check the model download or try shorter notes."); }
+        finally { deviceJob=null; status.remove(); cancel.remove(); }
+        return;
     }
     if (kind === "proposals") {
         const items=proposals.flatMap((_,i)=>data["keep"+i] ? [{title:data["title"+i].trim(),next:data["next"+i].trim(),owner:"",priority:"normal",status:"open"}] : []);
@@ -342,7 +383,7 @@ document.addEventListener("submit",e=>{
     const data=Object.fromEntries(new FormData(f));
     run(()=>submit(f.dataset.form,data));
 });
-dialog.addEventListener("cancel",e=>{ if(busy) e.preventDefault(); });
+dialog.addEventListener("cancel",e=>{ if(busy) { e.preventDefault(); deviceJob?.abort(); } });
 $("board-picker").addEventListener("change",e=>run(async()=>{const id=e.target.value; if (id==="overview") { await home(); openOverview(); } else await pickBoard(id);}));
 async function boot() {
     if (new URLSearchParams(location.hash.slice(1)).has("invite") || sessionStorage.getItem("turnbook-invite")) retiredLink();
@@ -358,8 +399,10 @@ async function boot() {
     }
 }
 await boot();
+if (openDraftAtStart) await run(openDraft);
 window.addEventListener("hashchange", () => run(async () => {
     const params = new URLSearchParams(location.hash.slice(1));
+    if (location.hash === "#ai") return openDraft();
     if (params.has("invite")) retiredLink();
     else if (user && boards.some(b => b.id === params.get("board"))) {
         await pickBoard(params.get("board"));

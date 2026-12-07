@@ -1,8 +1,8 @@
 # Turnbook
 
-A shift handoff board for customer support and operations teams. When the morning lead goes offline, the evening lead can see which customer cases are blocked, what to do next and who has agreed to take over. Both shifts can reopen the receipt and see exactly what was handed over.
+**[Open the live app](https://turnbook-web.onrender.com/) · [Try AI drafting](https://turnbook-web.onrender.com/#ai)**
 
-**[Open Turnbook](https://turnbook-web.onrender.com/)** to try the example shift immediately, or sign in to see your teams and incoming handoffs. The free host can take about a minute to wake after an idle period.
+A shift handoff board for customer support and operations teams. See which cases are blocked, what to do next, and who picked up the shift. Try the example immediately or sign in to your own team. The free host can take about a minute to wake after an idle period.
 
 ![Turnbook example board with a refund queue, a blocked carrier case, their owners and the current shift lead](docs/turnbook-board.webp)
 
@@ -61,11 +61,18 @@ For a new local installation the start script generates the admin password in th
 
 For other hosts, use the root Compose stack behind HTTPS. Set `PUBLIC_BASE_URL` to the public origin. The default API binds to loopback port 8080. Bring PostgreSQL with pgvector and set `WORKSPACE_DATABASE_URL` or an Npgsql connection string in `WORKSPACE_DB`. Back up PostgreSQL to retain accounts, sessions and receipts.
 
-## Optional AI drafting
+## Using AI drafting
 
-Set `NVIDIA_API_KEY` in the web service environment and redeploy to enable **Review shift notes** on team boards. With Compose, export the key before running the start script. The ordinary shift workflow works without a model key.
+Open **AI drafting** in the navigation, or **Draft from notes** on a shift board. On Overview, choose the board you want. Enter an English shift update, generate a draft, then review the excerpts and add the items you want. While a handoff awaits pickup, the queue is frozen. Drafting resumes when a teammate picks it up or the sender recalls it.
 
-An intake agent extracts proposed work items from the notes you submit. A second agent checks the candidates against those notes and rejects unsupported or completed work. The UI shows the supporting quotation for each suggestion. Pick and edit the items before adding them to the queue. Drafting sends the submitted notes to NVIDIA. The server limits attempts to five per board and forty across the deployment per UTC day.
+| What the app shows | When you can use it |
+| --- | --- |
+| **On-device AI is ready** | Generate a draft immediately. The browser runs an intake agent and an independent evidence check on your device. Only items you choose to save go to the board. |
+| **Download model & draft** | Compatible desktop Chrome needs a one-time model download. Start it explicitly. Drafting runs when the download finishes. |
+| **On-device AI is unavailable** | Use **Review sample draft** to see a prerecorded example, or open Turnbook on a supported desktop. [Chrome hardware requirements](https://developer.chrome.com/docs/ai/get-started#required_hardware) |
+| **Hosted AI is active** | A deployment owner has set `NVIDIA_API_KEY` and redeployed. Signed-in teammates can use the two NVIDIA-backed agents on editable boards. Notes go to NVIDIA only when the user chooses **Generate draft** in this mode. Limits are five attempts per board and forty per deployment per UTC day. |
+
+The public free deployment uses on-device drafting. The example board keeps your edits in the current tab. [Chrome Prompt API](https://developer.chrome.com/docs/ai/prompt-api)
 
 ## Accounts and storage
 
