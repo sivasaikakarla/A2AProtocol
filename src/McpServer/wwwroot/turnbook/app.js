@@ -1,5 +1,7 @@
 import { example, changeExample } from "./example.js";
 
+import { handoffGuide, overviewHTML } from "./overview.js";
+
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
 const btn = (act, label, style = "", value = "") => `<button type="button" class="btn ${style}" data-act="${act}" data-value="${esc(value)}">${esc(label)}</button>`;
@@ -7,7 +9,7 @@ const opt = (v, label, selected) => `<option value="${esc(v)}" ${v === selected 
 const when = date => new Date(date).toLocaleString(undefined, { month:"short", day:"numeric", hour:"numeric", minute:"2-digit" });
 const titleCase = v => v.charAt(0).toUpperCase() + v.slice(1);
 const sample = example();
-let board = sample, user = "", boards = [], page = "board", filter = "all", drafting = false;
+let board = sample, user = "", boards = [], teams = [], page = "board", filter = "all", drafting = false;
 let busy = false, modalRevision = 0, afterAuth = "", generation = 0;
 let requestedBoard = new URLSearchParams(location.hash.slice(1)).get("board");
 let invitation = new URLSearchParams(location.hash.slice(1)).get("invite") || sessionStorage.getItem("turnbook-invite") || "";
@@ -66,11 +68,22 @@ function historyHTML() {
 
 function render() {
     const s = board.state, pending = s.pending;
-    $("team").textContent = s.name;
-    $("mode").textContent = demo() ? "Example board" : "Team board";
-    $("board-picker").innerHTML = [opt("example", "Example board", board.id), ...boards.map(b => opt(b.id, b.name, board.id))].join("");
+    const overview = page === "overview";
+    $("team").textContent = overview ? "@"+user : s.name;
+    $("mode").textContent = overview ? "Workspace" : demo() ? "Example board" : "Team board";
+    const selected = overview ? "overview" : board.id;
+    $("board-picker").innerHTML = [user ? opt("overview","Your overview",selected) : "", opt("example","Example board",selected),
+        ...teams.map(t => `<optgroup label="${esc(t.name)}">${boards.filter(b=>b.teamId===t.id).map(b=>opt(b.id,b.name,selected)).join("")}</optgroup>`)].join("");
     $("account-action").textContent = user ? "@"+user+" · Sign out" : "Sign in";
-    document.querySelectorAll(".rail nav button").forEach(b => b.classList.toggle("active", b.dataset.act === page));
+    document.querySelectorAll(".rail nav button").forEach(b => {
+        b.classList.toggle("active", b.dataset.act === page);
+        b.hidden = (b.dataset.act === "overview" && !user) || (overview && ["log","board"].includes(b.dataset.act));
+    });
+    if (overview) {
+        $("content").innerHTML = overviewHTML(teams,boards,esc,btn);
+        $("content").setAttribute("aria-busy","false");
+        return;
+    }
     const head = `<div class="heading"><div><h1>${page === "log" ? "Handoff log" : "Shift board"}</h1><p class="sub">${page === "log" ? "See what was sent, who picked it up and which items carried over." : "Track open work and pass it to the next shift."}</p></div>
         ${demo() ? btn("create","Create team board","primary") : board.owner === user ? btn("invite","Invite teammate") : ""}</div>`;
     if (page === "log") {
@@ -108,9 +121,13 @@ async function refresh(id = board.id) {
 }
 async function home() {
     const data = await api("/me");
-    user = data.user; boards = data.boards;
+    user = data.user; boards = data.boards; teams = data.teams;
+}
+function openOverview() {
+    generation++; page = "overview"; requestedBoard = null; history.replaceState(null,"","/"); render();
 }
 async function pickBoard(id) {
+    page = "board"; filter = "all";
     await refresh(id);
     requestedBoard = id;
     history.replaceState(null,"",id === "example" ? "/" : "/#board="+id);
@@ -131,16 +148,25 @@ function auth(mode = "login") {
         <label for="password">${recover ? "New password" : "Password"}</label><input type="password" id="password" name="password" autocomplete="${mode === "login" ? "current-password" : "new-password"}" minlength="12" maxlength="128" required>
         ${mode !== "login" ? '<small>Use at least 12 characters.</small>' : ""}`,
         signup ? "Create account" : recover ? "Reset password" : "Sign in",
-        btn(signup || recover ? "login" : "signup",signup || recover ? "Sign in instead" : "Create account","link") + (mode === "login" ? btn("recover","Forgot password?","link") : "")));
+        btn(signup || recover ? "login" : "signup",signup || recover ? "Sign in instead" : "Create account","link") + (mode === "login" ? btn("recover","Forgot password?","link") : "") + (mode === "login" ? '<a href="/admin/index.html">Deployment admin</a>' : "")));
 }
-function newBoard() { show("Create a team board",form("create",'<label for="board-name">Team or desk name</label><input id="board-name" name="name" placeholder="Customer support" maxlength="64" required>',"Create board")); }
+function newBoard() {
+    const owned = teams.filter(t=>t.canManage);
+    show("Create a team board",form("create",
+        `<label for="team-choice">Team</label><select name="teamId" id="team-choice">${owned.map(t=>opt(t.id,t.name,owned[0]?.id)).join("")}${opt("","Create a new team",owned[0]?.id || "")}</select>
+        <div id="team-field"><label for="team-name">New team name</label><input id="team-name" name="teamName" placeholder="Customer operations" maxlength="64"></div>
+        <label for="board-name">Board name</label><input id="board-name" name="name" placeholder="Evening support" maxlength="64" required>`,"Create board"));
+    const sync = () => { const creating = !$("team-choice").value; $("team-field").hidden = !creating; $("team-name").required = creating; };
+    $("team-choice").addEventListener("change",sync); sync();
+}
 async function afterLogin() {
     await home();
+    const wanted = boards.find(b=>b.id === requestedBoard);
+    openOverview();
     if (invitation) {
-        show("Join this team", form("join",`<p>Accept this invitation as <strong>@${esc(user)}</strong>.</p>`,"Join board"));
-    } else if (afterAuth === "create" || !boards.length) { afterAuth = ""; newBoard(); }
-    else { dialog.close(); await pickBoard(boards.find(b => b.id === requestedBoard)?.id || boards[0].id); }
-    render();
+        show("Join this team", form("join",`<p>Accept this invitation as <strong>@${esc(user)}</strong>.</p><p class="help">This link gives you access to one board. Its team will appear in your overview.</p>`,"Join board"));
+    } else if (afterAuth === "create") { afterAuth = ""; newBoard(); }
+    else { dialog.close(); if (wanted) await pickBoard(wanted.id); }
 }
 function itemForm(id) {
     const i = board.state.items.find(x => x.id === id) || {title:"", next:"", owner:"", priority:"normal", status:"open"};
@@ -171,6 +197,17 @@ function reviewDraft(list) {
 async function click(action, value) {
     if (action === "close") return dialog.close();
     if (action === "board" || action === "log") { page = action; render(); return; }
+    if (action === "overview") { await home(); openOverview(); return; }
+    if (action === "guide") return show("How a handoff works",handoffGuide());
+    if (action === "open-board" || action === "pickup-board") {
+        await pickBoard(value);
+        if (action === "pickup-board") {
+            const p = board.state.pending;
+            if (p && p.from !== user && (!p.to || p.to === user)) return click("accept");
+            notify("This handoff is no longer available for pickup.");
+        }
+        return;
+    }
     if (action === "filter") { filter = value; render(); return; }
     if (action === "item") return itemForm(value);
     if (action === "auth") {
@@ -220,14 +257,14 @@ async function submit(kind, data) {
         <label for="copy-value">Recovery code</label><input id="copy-value" class="secret" readonly value="${esc(result.recovery)}"><div class="actions dialog-actions">${btn("copy","Copy code")}${btn("continue","I saved it · Continue","primary")}<small id="copy-note"></small></div>`); return;
     }
     if (kind === "create" || kind === "join") {
-        const result = await api(kind === "join" ? "/join" : "/boards","POST",{value:kind==="join" ? invitation : data.name});
+        const result = await api(kind === "join" ? "/join" : "/boards","POST",kind === "join" ? {value:invitation} : {value:data.name,teamId:data.teamId || null,teamName:data.teamId ? null : data.teamName});
         invitation=""; sessionStorage.removeItem("turnbook-invite"); afterAuth=""; page="board"; filter="all"; await home(); dialog.close(); await pickBoard(result.id); return;
     }
     if (kind === "remove-member" || kind === "delete") {
         if (kind === "delete" && data.value !== board.state.name) throw Error("Enter the exact board name.");
         await api(path()+"/"+kind,"POST",{revision:modalRevision,value:data.value});
         dialog.close(); await home();
-        await pickBoard(kind === "delete" ? boards[0]?.id || "example" : board.id);
+        if (kind === "delete") openOverview(); else await pickBoard(board.id);
         return;
     }
     if (kind === "logout") { await api("/logout","POST"); location.assign("/"); return; }
@@ -264,7 +301,10 @@ async function run(task) {
     $("dialog-error").hidden=true;
     try { await task(); }
     catch (e) {
-        if (e.status===409 && !demo()) await refresh().catch(()=>{});
+        if (e.status===409 && !demo() && page!=="overview") {
+            await refresh().catch(()=>{});
+            if (dialog.querySelector('form[data-form="accept"],form[data-form="recall"]')) dialog.close();
+        }
         fail(e);
     } finally { busy=false; buttons.forEach(b=>b.disabled=false); }
 }
@@ -279,7 +319,7 @@ document.addEventListener("submit",e=>{
     run(()=>submit(f.dataset.form,data));
 });
 dialog.addEventListener("cancel",e=>{ if(busy) e.preventDefault(); });
-$("board-picker").addEventListener("change",e=>run(async()=>{page="board";filter="all"; await pickBoard(e.target.value);}));
+$("board-picker").addEventListener("change",e=>run(async()=>{const id=e.target.value; if (id==="overview") { await home(); openOverview(); } else await pickBoard(id);}));
 async function boot() {
     render();
     try {
@@ -287,7 +327,7 @@ async function boot() {
         await home();
         if (invitation) return afterLogin();
         const wanted=new URLSearchParams(location.hash.slice(1)).get("board");
-        await pickBoard(boards.find(b=>b.id===wanted)?.id || boards[0]?.id || "example");
+        if (boards.some(b=>b.id===wanted)) await pickBoard(wanted); else openOverview();
     } catch(e) {
         if (e.status===401 && invitation) auth("signup");
         else if(e.status!==401) notify(e.message,true);
@@ -306,13 +346,16 @@ window.addEventListener("hashchange", () => run(async () => {
     }
 }));
 setInterval(async()=>{
-    if (!demo() && !dialog.open && !busy && !document.hidden) {
-        try { await refresh(); }
+    if ((page==="overview" || !demo()) && !dialog.open && !busy && !document.hidden) {
+        try {
+            if (page==="overview") { await home(); if (page==="overview" && !dialog.open) render(); }
+            else await refresh();
+        }
         catch(e) {
             if (e.status === 401 || e.status === 404) {
-                if (e.status === 401) { user = ""; boards = []; }
+                if (e.status === 401) { user = ""; boards = []; teams = []; }
                 else await home().catch(()=>{ boards = []; });
-                await pickBoard("example");
+                if (user) openOverview(); else await pickBoard("example");
             }
             notify(e.message,true);
         }

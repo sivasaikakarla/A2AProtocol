@@ -97,7 +97,9 @@ internal static class WorkspaceHost
         app.UseRateLimiter();
         await app.MapTurnbook();
         app.MapGet("/", (IWebHostEnvironment env) => Results.File(Path.Combine(env.WebRootPath, "turnbook", "index.html"), "text/html"));
+        app.MapGet("/admin", () => Results.Redirect("/admin/index.html"));
         app.UseStaticFiles();
+        app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
         app.MapGet("/health/ready", async (NpgsqlDataSource db, CancellationToken ct) =>
         {
             await using var cmd = db.CreateCommand("SELECT 1 FROM ws_spaces LIMIT 1");

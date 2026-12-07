@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Turnbook administration</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/turnbook/style.css">
+<script type="module" src="/admin/admin.js"></script></head><body>
+<header><a href="/">Turnbook</a><button id="logout" class="btn" hidden>Sign out of admin</button></header>
+<main><div class="heading"><div><h1>Administration</h1><p class="sub">Deployment-wide account and board access.</p></div></div>
+<p id="status" role="status"></p><form class="panel pad admin-login" id="login" hidden>
+<label for="username">Admin username</label><input id="username" name="username" autocomplete="username" required>
+<label for="password">Admin password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<button class="btn primary">Sign in to admin</button></form><div id="view"></div></main>
+<dialog id="detail" aria-labelledby="detail-title"><div class="dialog-top"><h2 id="detail-title"></h2><button id="close" class="icon" aria-label="Close dialog">×</button></div><div id="detail-body"></div></dialog></body></html>

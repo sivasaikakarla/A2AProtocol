@@ -9,6 +9,7 @@ if [ ! -f .env.turnbook ]; then
     db_secret=$(openssl rand -hex 32)
     provision_secret=$(openssl rand -hex 32)
     {
+        echo "TURNBOOK_ADMIN_PASSWORD=$(openssl rand -hex 32)"
         echo "WORKSPACE_DB_PASSWORD=$db_secret"
         echo "WORKSPACE_PROVISION_KEY=$provision_secret"
     } > "$tmpfile"

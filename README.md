@@ -8,15 +8,23 @@ A shift handoff board for customer support and operations teams. When the mornin
 
 Open the app in a browser. The example board works immediately. Choose **Send handoff**, add a shift note, then **Try incoming shift** to walk through pickup. Open **Handoff log** to see the receipt. Example changes last for the current tab.
 
-For your team:
+### Walk through a real handoff with two accounts
 
-1. Choose **Create team board**, create a username and password, and save the recovery code. Name your board after your team or desk.
-2. Choose **Invite teammate**. Send the single-use link to your colleague. They sign in or create their own account to join. Each invitation is valid for 48 hours. Generating a new link replaces the previous unused one.
-3. Add items with the next action, owner, priority and status. Anyone on the team can update the queue while a shift is active.
-4. The current lead chooses **Send handoff**, writes a note and selects the incoming teammate. The queue is frozen while the handoff awaits pickup. The sender or board creator can recall it to make a correction.
-5. The incoming teammate chooses **Pick up shift**. Open and blocked items carry forward with their owners. Completed items stay in the timestamped receipt. The log shows the latest 30 receipts.
+Use two browser profiles or put the incoming teammate in a private window. Each signs in with their own username. The same walkthrough is available under **Handoff guide** in the app.
 
-The board refreshes every 15 seconds while it is visible. Conflicting edits prompt a refresh. The creator can remove a teammate or delete a board from **Team settings**. Removing a teammate revokes board access and unassigns their current work. Historical receipts preserve the original handoff.
+| Who | What to do | What you will see |
+| --- | --- | --- |
+| Morning lead | Choose **Create team board**, create an account and save the recovery code. Set the team to **Customer Operations** and the board to **Delivery Desk**. | You lead the first shift. **Overview** shows **1 team**, **1 board**, **0 ready for pickup**. |
+| Morning lead | On Delivery Desk choose **Invite teammate → Create invite link**. Share the link privately. | The link admits one teammate to this board and expires after 48 hours. A new link replaces the last unused one. |
+| Evening lead | Open the invite, sign in or create an account, then choose **Join board**. | Delivery Desk opens. Your Overview includes Customer Operations and Delivery Desk. |
+| Morning lead | Add a case, assign its next action, then choose **Send handoff**. Select the evening lead and write the shift note. | The board freezes the sent snapshot. The sender or board creator can recall it to correct a mistake. |
+| Evening lead | Open **Overview → Ready for pickup → Review & pick up**. Read the note and items, then choose **Acknowledge & take lead**. | You become the lead. Open and blocked work carries forward. The pickup disappears from your inbox. Both teammates can see the timestamped receipt under **Handoff log**. |
+
+**How the counts work.** A team groups related boards. Boards have their own membership. The team creator can add a second board to Customer Operations using **Create board → Team**. The creator then sees one team and two boards. A teammate invited only to Delivery Desk sees one team and one board. The example board is excluded. Each existing board from an older installation starts in a team of the same name.
+
+**Who can pick up?** A named handoff appears only in that recipient’s pickup inbox. Choose **Next available teammate** to let any other board member claim the shift. The first acknowledgement takes the lead. Members can also choose **Pick up shift** on the board. If a teammate sees zero, check that they joined the correct board and that the current lead has sent the handoff to them or the next available teammate. The visible board and overview refresh every 15 seconds. Reload for an immediate update.
+
+The creator can remove a member or delete a board under **Team settings**. Removing a member revokes board access and unassigns their current work. Completed items remain in the handoff receipt. The log shows the latest 30 receipts.
 
 ## Run locally
 
@@ -30,11 +38,24 @@ Open [Turnbook on localhost](http://localhost:8080). The script generates local 
 
 ## Deploy a shared board
 
-[Deploy Turnbook to Render](https://render.com/deploy?repo=https://github.com/sivasaikakarla/A2AProtocol)
+1. Create a **Free** Neon project with PostgreSQL 16 in the same region as the web service (the Blueprint uses Virginia). Copy the direct PostgreSQL connection URL from **Connect**. Keep its TLS options.
+2. Open the Render Blueprint link below, using a workspace with no payment method for a strict zero-dollar budget. Choose the branch containing `render.yaml`. It declares one **Free** Docker web service. Paste the Neon URL into the secret `WORKSPACE_DATABASE_URL` and apply the plan.
+3. Once the deploy is live, open the service’s HTTPS URL. Visit `/health/ready` to confirm database access, then follow the two-account walkthrough above. Share the public HTTPS origin with teammates.
+4. To publish a later release, merge it into the linked branch and use **Manual Deploy → Deploy latest commit** in Render. For a custom domain, set `PUBLIC_BASE_URL` to its HTTPS origin.
 
-Review the paid web service and private PostgreSQL instance listed in the Blueprint, then confirm in your Render account. After the health check passes, open the web service URL and create your first team board. The same HTTPS origin serves the UI and API. For a custom domain, set `PUBLIC_BASE_URL` to its HTTPS origin. Subsequent releases can be deployed manually from Render.
+[Deploy Turnbook to Render](https://render.com/deploy?repo=https://github.com/sivasaikakarla/A2AProtocol) · [Create a Neon project](https://console.neon.tech/)
 
-For another host, run the root Compose stack behind an HTTPS reverse proxy and set `PUBLIC_BASE_URL` to the public origin. The default API binding is `127.0.0.1:8080`. For an external database, the app accepts an Npgsql connection string in `WORKSPACE_DB` and requires the pgvector extension used by the optional document service. The health endpoint is `GET /health/ready`. Back up PostgreSQL to retain accounts, team membership, the queue and handoff receipts.
+Render Free sleeps after 15 idle minutes, so the first visit can take about a minute. Free instance hours are shared across the workspace. Neon stores accounts, sessions and receipts across web restarts and has its own storage and compute allowances. A workspace without a payment method can have service suspended when allowances run out. Keep the optional inference key unset for this configuration. [Render Free limits](https://render.com/docs/free) · [Neon Free limits](https://neon.com/docs/introduction/plans)
+
+### Deployment administrator
+
+Open **Sign in → Deployment admin** or visit `/admin/index.html`. Use the username **admin** and the generated **TURNBOOK_ADMIN_PASSWORD** from the web service’s **Environment** tab in Render. Save it in your password manager. This sign-in is separate from teammate registration.
+
+The admin sees tenant-wide totals, every team and board, board members and work items, pending handoffs, recent receipts, and the account directory. **Manage sessions → Sign out all sessions** ends a teammate’s current browser sessions. Sending or acknowledging a shift requires that teammate’s own board session, so receipts identify the person who actually took over. Admin sessions expire after four hours. Rotate the admin password in Render and redeploy to invalidate existing admin sessions.
+
+For a new local installation the start script generates the admin password in the ignored `.env.turnbook` file. On an older installation, add a random 32–128 character `TURNBOOK_ADMIN_PASSWORD` to that file and rerun the start script. Leaving it unset disables administrator login.
+
+For other hosts, use the root Compose stack behind HTTPS. Set `PUBLIC_BASE_URL` to the public origin. The default API binds to loopback port 8080. Bring PostgreSQL with pgvector and set `WORKSPACE_DATABASE_URL` or an Npgsql connection string in `WORKSPACE_DB`. Back up PostgreSQL to retain accounts, sessions and receipts.
 
 ## Optional AI drafting
 

@@ -12,6 +12,7 @@ internal static class TurnbookApi
     {
         services.AddSingleton<TurnbookStore>();
         services.AddSingleton<Accounts>();
+        services.AddSingleton<TurnbookAdmin>();
         services.AddScoped<ShiftAgents>();
         services.AddRateLimiter(o =>
         {
@@ -42,6 +43,7 @@ internal static class TurnbookApi
         foreach (var mode in new[] { "signup", "login", "recover" })
             api.MapPost("/" + mode, (Credentials body, HttpContext ctx, Accounts accounts, CancellationToken ct) =>
                 accounts.Enter(ctx, body, mode, ct)).RequireRateLimiting("turnbook-auth");
+        TurnbookAdmin.Map(api);
         var member = api.MapGroup("").RequireRateLimiting("turnbook-requests");
         member.AddEndpointFilter(async (call, next) =>
         {
@@ -54,8 +56,8 @@ internal static class TurnbookApi
         member.MapGet("/me", (HttpContext ctx, TurnbookStore s, CancellationToken ct) => s.Home(User(ctx), ct));
         member.MapPost("/logout", async (HttpContext ctx, Accounts a, CancellationToken ct) =>
         { await a.Logout(ctx, ct); return Results.NoContent(); });
-        member.MapPost("/boards", async (Name body, HttpContext ctx, TurnbookStore s, CancellationToken ct) =>
-            new { id = await s.Create(User(ctx), body.Value, ct) });
+        member.MapPost("/boards", async (NewBoard body, HttpContext ctx, TurnbookStore s, CancellationToken ct) =>
+            new { id = await s.Create(User(ctx), body.Value, body.TeamId, body.TeamName, ct) });
         member.MapPost("/join", async (Name body, HttpContext ctx, TurnbookStore s, CancellationToken ct) =>
             new { id = await s.Join(body.Value, User(ctx), ct) });
         var boards = member.MapGroup("/boards/{id:guid}");
@@ -103,6 +105,7 @@ internal static class TurnbookApi
     }
 
     private static string User(HttpContext ctx) => (string)ctx.Items["turnbook-user"]!;
+    internal sealed record NewBoard(string Value, Guid? TeamId, string? TeamName);
     internal sealed record Name(string Value);
     internal sealed record Version(int Revision);
     internal sealed record ItemsBody(int Revision, List<ItemInput> Items);
