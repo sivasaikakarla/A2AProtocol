@@ -52,13 +52,42 @@ def run(base, inference):
         assert admin.call("/admin"+board)["owner"] == lead
         admin.call("/me",status=401)
     outsider.call(board, status=404)
-    outsider.call(board + "/invite", "POST", status=403)
-    alice.call(board + "/invite", "POST", status=403, headers={"Origin": "https://invalid.example"})
-    alice.call(board + "/invite", "POST", status=403, headers={"X-Turnbook-Request":""})
-    invite = alice.call(board + "/invite", "POST")["url"].split("#invite=")[1]
-    ben.call("/join", "POST", {"value":invite})
-    outsider.call("/join", "POST", {"value":invite}, status=404)
     team = alice.call("/me")["teams"][0]["id"]
+    roster = "/teams/"+team
+    target = {"value":incoming}
+    outsider.call("/boards","POST",{"value":"Expenses","teamName":"Finance"})
+    outsider.call(roster+"/members",status=404)
+    outsider.call(board+"/invitees",status=404)
+    outsider.call(board+"/invitations","POST",target,status=404)
+    alice.call(board+"/invitations","POST",target,status=400)
+    alice.call(roster+"/invitations","POST",target,status=403,headers={"Origin":"https://invalid.example"})
+    alice.call(roster+"/invitations","POST",target,status=403,headers={"X-Turnbook-Request":""})
+    alice.call(roster+"/invitations","POST",target,status=204)
+    invites = lambda: ben.call("/me")["invitations"]
+    invite = "/invitations/"+invites()[0]["id"]
+    outsider.call(invite+"/accept","POST",status=404)
+    ben.call(invite+"/decline","POST")
+    assert not invites() and not ben.call("/me")["teams"]
+    alice.call(roster+"/invitations","POST",target,status=204)
+    invite = "/invitations/"+invites()[0]["id"]
+    ben.call(invite+"/accept","POST")
+    assert ben.call("/me")["teams"][0]["id"] == team and not ben.call("/me")["boards"]
+    ben.call(board,status=404)
+    ben.call(roster+"/invitations","POST",{"value":"guest_"+suffix},status=404)
+    assert set(ben.call(roster+"/members")) == {lead,incoming}
+    choices = alice.call(board+"/invitees")["people"]
+    assert [p["handle"] for p in choices if not p["onBoard"]] == [incoming]
+    outsider.call("/join","POST",{"value":"retired-link"},status=410)
+    alice.call(board+"/invitations","POST",{"value":"guest_"+suffix},status=400)
+    for _ in range(2):
+        alice.call(board+"/invitations","POST",target,status=204)
+    assert len(invites()) == 1 and invites()[0]["board"] == "Customer support"
+    invite = "/invitations/"+invites()[0]["id"]
+    outsider.call(invite+"/accept","POST",status=404)
+    ben.call(invite+"/accept","POST")
+    ben.call(invite+"/accept","POST",status=404)
+    assert not invites()
+    ben.call(board+"/invitations","POST",{"value":"guest_"+suffix},status=400)
     ben.call("/boards","POST",{"value":"Other desk","teamId":team},status=404)
     assert len(ben.call("/me")["boards"]) == 1
     state = lambda: alice.call(board)
@@ -138,9 +167,14 @@ def run(base, inference):
     current = recovered.call(board)
     assert current["state"]["lead"] == lead and current["state"]["items"][0]["owner"] == ""
     assert recovered.call(receipt_path) == receipt
+    assert len(ben.call("/me")["teams"]) == 1 and not ben.call("/me")["boards"]
     recovered.call(board+"/delete","POST",{"revision":current["revision"],"value":"wrong name"},status=409)
     recovered.call(board+"/delete","POST",{"revision":current["revision"],"value":"Customer support"},status=204)
     recovered.call(board,status=404)
+    assert recovered.call("/me")["teams"][0]["id"] == team
+    replacement = recovered.call("/boards","POST",{"value":"New queue","teamId":team})["id"]
+    assert ben.call(roster+"/members") == sorted([lead,incoming])
+    ben.call("/boards/"+replacement,status=404)
     print("Passed account recovery, invitations, isolated boards, stale edits, draft freeze, concurrent pickup, carryover and immutable receipts.")
 
 

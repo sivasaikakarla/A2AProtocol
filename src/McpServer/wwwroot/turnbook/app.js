@@ -9,11 +9,14 @@ const opt = (v, label, selected) => `<option value="${esc(v)}" ${v === selected 
 const when = date => new Date(date).toLocaleString(undefined, { month:"short", day:"numeric", hour:"numeric", minute:"2-digit" });
 const titleCase = v => v.charAt(0).toUpperCase() + v.slice(1);
 const sample = example();
-let board = sample, user = "", boards = [], teams = [], page = "board", filter = "all", drafting = false;
+let board = sample, user = "", boards = [], teams = [], invitations = [], page = "board", filter = "all", drafting = false;
 let busy = false, modalRevision = 0, afterAuth = "", generation = 0;
 let requestedBoard = new URLSearchParams(location.hash.slice(1)).get("board");
-let invitation = new URLSearchParams(location.hash.slice(1)).get("invite") || sessionStorage.getItem("turnbook-invite") || "";
-if (invitation) { sessionStorage.setItem("turnbook-invite",invitation); history.replaceState(null, "", location.pathname); }
+function retiredLink() {
+    sessionStorage.removeItem("turnbook-invite");
+    history.replaceState(null,"",location.pathname);
+    notify("Invitations now appear in Overview. Ask your teammate to invite your Turnbook username.");
+}
 const demo = () => board.id === "example";
 const actor = () => demo() ? board.state.lead : user;
 const path = () => "/boards/" + board.id;
@@ -80,12 +83,12 @@ function render() {
         b.hidden = (b.dataset.act === "overview" && !user) || (overview && ["log","board"].includes(b.dataset.act));
     });
     if (overview) {
-        $("content").innerHTML = overviewHTML(teams,boards,esc,btn);
+        $("content").innerHTML = overviewHTML(teams,boards,invitations,esc,btn);
         $("content").setAttribute("aria-busy","false");
         return;
     }
     const head = `<div class="heading"><div><h1>${page === "log" ? "Handoff log" : "Shift board"}</h1><p class="sub">${page === "log" ? "See what was sent, who picked it up and which items carried over." : "Track open work and pass it to the next shift."}</p></div>
-        ${demo() ? btn("create","Create team board","primary") : board.owner === user ? btn("invite","Invite teammate") : ""}</div>`;
+        ${demo() ? btn("create","Create team board","primary") : btn("invite","Invite teammate")}</div>`;
     if (page === "log") {
         $("content").innerHTML = head + `<section class="panel"><div class="section-head"><h2>Recent handoffs</h2><small>Latest 30</small></div>${historyHTML()}</section>`;
     } else {
@@ -103,7 +106,7 @@ function render() {
         ${canAccept ? btn("accept",demo() ? "Try incoming shift" : "Pick up shift","primary") : ""}${canRecall ? btn("recall","Recall","link") : ""}</div></section>
         <div class="grid"><section class="panel"><div class="section-head"><h2>Work queue</h2>${pending ? "" : btn("item","＋ Add item","primary")}</div>
         <div class="tabs">${[["all","All",s.items.length],["open","Open",open.length],["blocked","Blocked",blocked.length],["done","Done",done.length]].map(([v,l,n]) => btn("filter",l+" "+n,filter===v?"active":"",v)).join("")}</div>
-        ${itemsHTML(rows)}</section><aside class="side"><section class="panel pad"><h2>Shift team</h2>${board.members.map(m => `<div class="line"><span class="avatar" aria-hidden="true">${esc(m[0].toUpperCase())}</span><div><strong>@${esc(m)}</strong>${s.lead === m ? '<div class="tag">Current lead</div>' : ""}</div></div>`).join("")}${!demo() && board.owner === user ? btn("settings","Team settings") : ""}</section>
+        ${itemsHTML(rows)}</section><aside class="side"><section class="panel pad"><h2>Board members</h2>${board.members.map(m => `<div class="line"><span class="avatar" aria-hidden="true">${esc(m[0].toUpperCase())}</span><div><strong>@${esc(m)}</strong>${s.lead === m ? '<div class="tag">Current lead</div>' : ""}</div></div>`).join("")}${!demo() && board.owner === user ? btn("settings","Board settings") : ""}</section>
         ${!pending && (drafting || demo()) ? `<section class="panel pad"><h2>Draft from notes</h2><p class="help">Turn a shift update into items you can review and edit.</p>${btn("draft",demo() ? "Review sample draft" : "Review shift notes")}</section>` : ""}
         ${latest ? `<section class="panel pad"><h2>Last handoff</h2><p class="help">@${esc(latest.from)} → @${esc(latest.by)}<br>${esc(when(latest.closed))}</p>${btn("receipt","View receipt","",latest.id)}</section>` : ""}</aside></div>
         ${demo() ? '<p class="preview-note">Try editing an item or sending a handoff. Example changes stay in this tab.</p>' : ""}`;
@@ -121,7 +124,7 @@ async function refresh(id = board.id) {
 }
 async function home() {
     const data = await api("/me");
-    user = data.user; boards = data.boards; teams = data.teams;
+    user = data.user; boards = data.boards; teams = data.teams; invitations = data.invitations;
 }
 function openOverview() {
     generation++; page = "overview"; requestedBoard = null; history.replaceState(null,"","/"); render();
@@ -142,8 +145,7 @@ async function mutate(action, body = {}, method = "POST") {
 function auth(mode = "login") {
     const signup = mode === "signup", recover = mode === "recover";
     show(signup ? "Create your account" : recover ? "Recover your account" : "Sign in", form(mode,
-        `${invitation ? '<p class="notice">Sign in or create an account to join the invited board.</p>' : ""}
-        <label for="handle">Username</label><input id="handle" name="handle" autocomplete="username" minlength="3" maxlength="32" required>
+        `<label for="handle">Username</label><input id="handle" name="handle" autocomplete="username" minlength="3" maxlength="32" required>
         ${recover ? '<label for="recovery">Recovery code</label><input id="recovery" name="recovery" autocomplete="off" required>' : ""}
         <label for="password">${recover ? "New password" : "Password"}</label><input type="password" id="password" name="password" autocomplete="${mode === "login" ? "current-password" : "new-password"}" minlength="12" maxlength="128" required>
         ${mode !== "login" ? '<small>Use at least 12 characters.</small>' : ""}`,
@@ -154,8 +156,8 @@ function newBoard() {
     const owned = teams.filter(t=>t.canManage);
     show("Create a team board",form("create",
         `<label for="team-choice">Team</label><select name="teamId" id="team-choice">${owned.map(t=>opt(t.id,t.name,owned[0]?.id)).join("")}${opt("","Create a new team",owned[0]?.id || "")}</select>
-        <div id="team-field"><label for="team-name">New team name</label><input id="team-name" name="teamName" placeholder="Customer operations" maxlength="64"></div>
-        <label for="board-name">Board name</label><input id="board-name" name="name" placeholder="Evening support" maxlength="64" required>`,"Create board"));
+        <div id="team-field"><label for="team-name">New team name</label><input id="team-name" name="teamName" placeholder="Support" list="team-examples" maxlength="64"><datalist id="team-examples"><option>Support</option><option>Tech</option><option>IT</option><option>HR</option></datalist></div>
+        <label for="board-name">Board name</label><input id="board-name" name="name" placeholder="Customer tickets" maxlength="64" required><p class="help">A team groups people. A board holds a queue of work shared across shifts.</p>`,"Create board"));
     const sync = () => { const creating = !$("team-choice").value; $("team-field").hidden = !creating; $("team-name").required = creating; };
     $("team-choice").addEventListener("change",sync); sync();
 }
@@ -163,9 +165,7 @@ async function afterLogin() {
     await home();
     const wanted = boards.find(b=>b.id === requestedBoard);
     openOverview();
-    if (invitation) {
-        show("Join this team", form("join",`<p>Accept this invitation as <strong>@${esc(user)}</strong>.</p><p class="help">This link gives you access to one board. Its team will appear in your overview.</p>`,"Join board"));
-    } else if (afterAuth === "create") { afterAuth = ""; newBoard(); }
+    if (afterAuth === "create") { afterAuth = ""; newBoard(); }
     else { dialog.close(); if (wanted) await pickBoard(wanted.id); }
 }
 function itemForm(id) {
@@ -218,15 +218,38 @@ async function click(action, value) {
     if (["signup","login","recover"].includes(action)) return auth(action);
     if (action === "continue") return afterLogin();
     if (action === "create") { afterAuth = "create"; return user ? newBoard() : auth("signup"); }
+    if (action === "roster") {
+        const team = teams.find(t=>t.id===value);
+        const people = await api("/teams/"+value+"/members");
+        const add = team.canManage ? form("team-invite",`<input type="hidden" name="team" value="${esc(value)}">
+            <label for="invite-username">Teammate’s Turnbook username</label><input id="invite-username" name="handle" maxlength="33" required autocomplete="off">
+            <p class="help">They must have an account. They can accept under Overview → Invitations.</p>`,"Invite to team") : "";
+        return show(team.name+" roster",`<ul>${people.map(h=>`<li>@${esc(h)}</li>`).join("")}</ul>`+add);
+    }
     if (action === "invite") {
-        show("Invite a teammate",form("invite",'<p>Create a single-use link, valid for 48 hours. Creating a new link replaces the previous unused invitation.</p>',"Create invite link")); return;
+        const {teamId,people} = await api(path()+"/invitees");
+        const eligible = people.filter(p=>!p.onBoard && !p.pending);
+        const pending = people.filter(p=>p.pending);
+        const team = teams.find(t=>t.id===teamId);
+        const picker = eligible.length ? form("board-invite",`<label for="invite-person">Teammate</label><select id="invite-person" name="handle">${eligible.map(p=>opt(p.handle,"@"+p.handle,"")).join("")}</select>`,"Invite to board") :
+            '<p class="help">No teammates are available to invite. New teammates appear here after they join the team.</p>';
+        const waiting = pending.length ? `<p class="help">Awaiting acceptance: ${pending.map(p=>"@"+esc(p.handle)).join(", ")}</p>` : "";
+        return show("Invite to "+board.state.name,`<p>Choose a teammate from ${esc(team.name)}.</p>`+picker+waiting+btn("roster","Team roster","link",teamId));
+    }
+    if (action === "accept-invite" || action === "decline-invite") {
+        const accept = action === "accept-invite";
+        const result = await api("/invitations/"+value+(accept?"/accept":"/decline"),"POST");
+        await home();
+        if (accept && result.boardId) { await pickBoard(result.boardId); notify("You joined this board."); }
+        else { openOverview(); notify(accept ? "You joined the team. Board invitations will appear here." : "Invitation declined."); }
+        return;
     }
     if (action === "copy") { await navigator.clipboard.writeText($("copy-value").value); $("copy-note").textContent="Copied."; return; }
     if (action === "settings") {
         const others = board.members.filter(m=>m!==user);
         const removal = board.state.pending ? '<p class="help">Recall or complete the handoff before removing members.</p>' :
-            others.length ? form("remove-member", '<label for="remove-user">Remove teammate</label><select id="remove-user" name="value">'+others.map(m=>opt(m,"@"+m,"")).join("")+'</select><p class="help">Removing a teammate revokes access and unassigns their current work. If they lead the shift, you take over.</p>',"Remove teammate") : "";
-        return show("Team settings", removal + form("delete", '<label for="delete-name">Delete this board and its receipts</label><p class="help">Type the board name to permanently delete it.</p><input id="delete-name" name="value" required autocomplete="off" placeholder="'+esc(board.state.name)+'">', "Delete board"));
+            others.length ? form("remove-member", '<label for="remove-user">Remove teammate</label><select id="remove-user" name="value">'+others.map(m=>opt(m,"@"+m,"")).join("")+'</select><p class="help">Removing a teammate revokes board access and unassigns their current work. If they lead the shift, you take over.</p>',"Remove teammate") : "";
+        return show("Board settings", removal + form("delete", '<label for="delete-name">Delete this board and its receipts</label><p class="help">Type the board name to permanently delete it.</p><input id="delete-name" name="value" required autocomplete="off" placeholder="'+esc(board.state.name)+'">', "Delete board"));
     }
     if (action === "publish") {
         show("Send shift handoff",form("publish",`<p class="help">Send a snapshot of this queue. The incoming lead will pick it up and carry the unfinished items forward.</p>
@@ -256,9 +279,9 @@ async function submit(kind, data) {
         show("Save your recovery code",`<p class="help">Keep this code in a password manager. It lets you reset your password if you lose access.</p>
         <label for="copy-value">Recovery code</label><input id="copy-value" class="secret" readonly value="${esc(result.recovery)}"><div class="actions dialog-actions">${btn("copy","Copy code")}${btn("continue","I saved it · Continue","primary")}<small id="copy-note"></small></div>`); return;
     }
-    if (kind === "create" || kind === "join") {
-        const result = await api(kind === "join" ? "/join" : "/boards","POST",kind === "join" ? {value:invitation} : {value:data.name,teamId:data.teamId || null,teamName:data.teamId ? null : data.teamName});
-        invitation=""; sessionStorage.removeItem("turnbook-invite"); afterAuth=""; page="board"; filter="all"; await home(); dialog.close(); await pickBoard(result.id); return;
+    if (kind === "create") {
+        const result = await api("/boards","POST",{value:data.name,teamId:data.teamId || null,teamName:data.teamId ? null : data.teamName});
+        afterAuth=""; await home(); dialog.close(); await pickBoard(result.id); return;
     }
     if (kind === "remove-member" || kind === "delete") {
         if (kind === "delete" && data.value !== board.state.name) throw Error("Enter the exact board name.");
@@ -268,9 +291,10 @@ async function submit(kind, data) {
         return;
     }
     if (kind === "logout") { await api("/logout","POST"); location.assign("/"); return; }
-    if (kind === "invite") {
-        const {url}=await api(path()+"/invite","POST");
-        show("Share invitation",`<label for="copy-value">Single-use team link</label><input id="copy-value" readonly value="${esc(url)}"><div class="actions dialog-actions">${btn("copy","Copy link","primary")}<small id="copy-note"></small></div>`); return;
+    if (kind === "team-invite" || kind === "board-invite") {
+        const scope = kind === "team-invite" ? "/teams/"+data.team : path();
+        await api(scope+"/invitations","POST",{value:data.handle});
+        dialog.close(); notify("Invitation sent. Ask your teammate to open Overview → Invitations."); return;
     }
     if (kind === "item") {
         const {id,...item}=data;
@@ -321,27 +345,23 @@ document.addEventListener("submit",e=>{
 dialog.addEventListener("cancel",e=>{ if(busy) e.preventDefault(); });
 $("board-picker").addEventListener("change",e=>run(async()=>{const id=e.target.value; if (id==="overview") { await home(); openOverview(); } else await pickBoard(id);}));
 async function boot() {
+    if (new URLSearchParams(location.hash.slice(1)).has("invite") || sessionStorage.getItem("turnbook-invite")) retiredLink();
     render();
     try {
         const features=await api("/features"); drafting=features.drafting;
         await home();
-        if (invitation) return afterLogin();
+
         const wanted=new URLSearchParams(location.hash.slice(1)).get("board");
         if (boards.some(b=>b.id===wanted)) await pickBoard(wanted); else openOverview();
     } catch(e) {
-        if (e.status===401 && invitation) auth("signup");
-        else if(e.status!==401) notify(e.message,true);
+        if(e.status!==401) notify(e.message,true);
     }
 }
 await boot();
 window.addEventListener("hashchange", () => run(async () => {
     const params = new URLSearchParams(location.hash.slice(1));
-    if (params.has("invite")) {
-        invitation = params.get("invite");
-        sessionStorage.setItem("turnbook-invite", invitation);
-        history.replaceState(null,"","/");
-        if (user) await afterLogin(); else auth("signup");
-    } else if (user && boards.some(b => b.id === params.get("board"))) {
+    if (params.has("invite")) retiredLink();
+    else if (user && boards.some(b => b.id === params.get("board"))) {
         await pickBoard(params.get("board"));
     }
 }));
